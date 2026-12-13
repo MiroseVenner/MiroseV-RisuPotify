@@ -55,6 +55,7 @@ function buildBundleSource(modules) {
     '/*',
     ` * ${headerDisplayName}`,
     ` * Author: ${PLUGIN_META.brand || 'MiroseV'}`,
+    ' * License: GNU AGPL-3.0 (https://www.gnu.org/licenses/agpl-3.0.html)',
     ...(PLUGIN_META.repoUrl ? [` * GitHub: ${PLUGIN_META.repoUrl}`] : []),
     ` * ${PLUGIN_META.noticeUnsupportedForks}`,
     ' * Built from packages/plugin/ by scripts/build_plugin.mjs',

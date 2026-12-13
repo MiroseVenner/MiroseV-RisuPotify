@@ -22,6 +22,7 @@ const PLUGIN_META = Object.freeze({
   menuId: 'risupotify-settings',
   apiVersion: '3.0',
   version: PLUGIN_VERSION,
+  license: 'AGPL-3.0-only',
   brand: BRAND_META.brand,
   author: BRAND_META.authorCredit,
   profileUrl: BRAND_META.profileUrl,

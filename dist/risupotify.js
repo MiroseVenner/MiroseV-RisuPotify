@@ -10,6 +10,7 @@
 /*
  * RisuPotify v0.2.0 by MiroseV
  * Author: MiroseV
+ * License: GNU AGPL-3.0 (https://www.gnu.org/licenses/agpl-3.0.html)
  * GitHub: https://github.com/MiroseVenner/MiroseV-RisuPotify
  * 공식 RisuAI와 PocketRisu만 공식 지원합니다. 그 외 비공식 RisuAI 포크는 지원하지 않습니다.
  * Built from packages/plugin/ by scripts/build_plugin.mjs
@@ -8621,6 +8622,7 @@
       menuId: 'risupotify-settings',
       apiVersion: '3.0',
       version: PLUGIN_VERSION,
+      license: 'AGPL-3.0-only',
       brand: BRAND_META.brand,
       author: BRAND_META.authorCredit,
       profileUrl: BRAND_META.profileUrl,
@@ -14520,7 +14522,7 @@
                     <img class="rm-brand-avatar" src="${BRAND_CHARACTER_DATA_URI}" width="48" height="48" loading="lazy" decoding="async" alt="MiroseV">
                     <div class="rm-sp-row-text">
                       <span class="rm-sp-row-title">${escapeHtml(PLUGIN_META.headerDisplayName)}</span>
-                      <span class="rm-sp-row-desc">공식 RisuAI · PocketRisu 전용 · 네이티브 자동 업데이트 지원</span>
+                      <span class="rm-sp-row-desc">공식 RisuAI · PocketRisu 전용 · 네이티브 자동 업데이트 지원 · GNU AGPL-3.0</span>
                     </div>
                   </div>
                   <div class="rm-brand-links">

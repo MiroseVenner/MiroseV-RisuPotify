@@ -8,7 +8,7 @@
 대화 장면의 분위기와 등장인물에 맞춰 사용자의 공식 Spotify 앱(PC · 모바일 · 웹)을 무광고 · 정식 음질로 자동 제어합니다.
 
 > **GitHub 저장소:** https://github.com/MiroseVenner/MiroseV-RisuPotify · **프로필:** https://github.com/MiroseVenner/  
-> **현재 버전:** `v0.2.0` (RisuAI Plugin API `v3.0` · **네이티브 자동 업데이트 지원**)
+> **현재 버전:** `v0.2.0` (RisuAI Plugin API `v3.0` · **네이티브 자동 업데이트 지원**) · **라이선스:** `GNU AGPL-3.0` ([LICENSE](LICENSE))
 
 > [!CAUTION]
 > **공식 지원 호스트 안내 (비공식 포크 미지원)**  
@@ -66,5 +66,5 @@
   <img src="assets/brand/brand-logo.jpg" alt="MiroseV Logo" width="64">
 </p>
 
-- **라이선스:** 제작자가 직접 작성한 플러그인 코드·오프라인 제작기·문서·아이콘 아트워크는 **CC0 1.0 Universal**로 공개합니다.
-- **제3자 상표 안내:** Spotify, RisuAI, PocketRisu, OpenRouter, TypeSafe(Jev) 등 제3자의 상표·API·서비스 권리는 각 원권리자에게 있으며 CC0 적용 대상에서 제외됩니다.
+- **라이선스:** 본 프로젝트는 **`GNU AGPL-3.0`** ([LICENSE](LICENSE)) 라이선스 하에 공개됩니다. 자유롭게 사용·수정·재배포할 수 있으며, 수정본을 배포하거나 네트워크 서비스로 제공할 때는 동일한 GNU AGPL-3.0 라이선스 적용 및 소스 코드 공개 의무가 따릅니다.
+- **제3자 상표 안내:** Spotify, RisuAI, PocketRisu, OpenRouter, TypeSafe(Jev) 등 제3자의 상표·API·서비스 권리는 각 원권리자에게 있으며 본 라이선스 적용 대상에서 제외됩니다.
