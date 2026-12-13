@@ -1,0 +1,24 @@
+# Local agent & internal development files (never push to public repo)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.agents/
+Real Spotify UI/
+releases/
+src/
+docs/HANDOFF.md
+docs/ROADMAP.md
+docs/SPEC.md
+scripts/verify.mjs
+scripts/verify_chromium.py
+scripts/package_release.mjs
+scripts/sync_public_repo.mjs
+.DS_Store
+Thumbs.db
+node_modules/
+
+# Keep only public dist artifacts (dist/risupotify.js MUST stay tracked for auto-update)
+dist/*
+!dist/risupotify.js
+!dist/RisuPotify_플레이리스트_제작기_v*.html
+!dist/SHA256SUMS.txt

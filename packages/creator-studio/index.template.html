@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<!-- RisuPotify 플레이리스트 제작기 v__VERSION__ by MiroseV — BEGIN -->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RisuPotify 플레이리스트 제작기 v__VERSION__ by MiroseV</title>
+  <link rel="icon" type="image/jpeg" href="__BRAND_LOGO_URI__">
+  <style>
+/*__STUDIO_CSS__*/
+  </style>
+</head>
+<body>
+  <main class="studio-wrap" id="studio-root">
+    <header class="studio-header">
+      <div class="studio-brand">
+        <span class="studio-logo" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 234.68 234.68"><path fill="#1ed760" d="M117.34 0a117.34 117.34 0 1 0 0 234.68 117.34 117.34 0 0 0 0-234.68m53.82 169.239a7.307 7.307 0 0 1-10.064 2.432c-27.558-16.835-62.224-20.638-103.074-11.31a7.31 7.31 0 1 1-3.255-14.253c44.691-10.226 83.036-5.824 113.96 13.08a7.326 7.326 0 0 1 2.432 10.051m14.34-31.947a9.153 9.153 0 0 1-12.569 3.017c-31.536-19.39-79.62-25.002-116.929-13.679a9.165 9.165 0 0 1-5.312-17.508c42.622-12.93 95.593-6.658 131.805 15.588a9.153 9.153 0 0 1 3.018 12.594m1.247-33.282C148.926 81.564 86.527 79.494 50.428 90.468a10.973 10.973 0 1 1-6.372-21C85.492 56.875 154.4 59.319 197.932 85.157a10.975 10.975 0 0 1-11.198 18.879"/></svg></span>
+        <div>
+          <h1>RisuPotify 플레이리스트 제작기 <span class="mono-code">v__VERSION__</span> <span class="brand-pill"><img class="brand-mark" src="__BRAND_LOGO_URI__" width="18" height="18" alt="MiroseV">by MiroseV</span></h1>
+          <p>오프라인 전용 스튜디오 · 봇 로어북(RisuPotify.Music.List) 대량 편집 &amp; 내보내기</p>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" class="btn ghost" id="st-load-sample">샘플 불러오기</button>
+        <button type="button" class="btn danger" id="st-clear-all">목록 비우기</button>
+      </div>
+    </header>
+
+    <div class="notice-strip">
+      <strong>지원 환경 안내:</strong> RisuPotify 플러그인은 <b>공식 RisuAI</b>와 <b>PocketRisu</b>만 공식 지원합니다. 그 외 비공식 RisuAI 포크(예: 해적 리스 등)는 지원하지 않습니다. 이 제작기는 로컬 브라우저에서만 동작하며, Spotify 로그인 정보는 내보내기 파일에 절대 포함되지 않습니다.
+    </div>
+
+    <div id="studio-banner" class="banner" role="status" aria-live="polite"></div>
+
+    <!-- 1. 기본 정보 & 실시간 스키마 검증 -->
+    <section class="card">
+      <div class="row-between">
+        <h2>1. 봇 정보 &amp; 실시간 카탈로그 검증</h2>
+        <div class="pill ok" id="st-val-badge">● 스키마 유효 · 총 0곡</div>
+      </div>
+      <ul class="validation-list" id="st-val-list" style="display:none;"></ul>
+
+      <div class="grid-3">
+        <div class="field">
+          <label for="st-bot-title">봇 / 작품 제목</label>
+          <input id="st-bot-title" class="input" type="text" placeholder="예: 아카데미 시뮬레이터 봇">
+        </div>
+        <div class="field">
+          <label for="st-cooldown">기본 전환 쿨다운 (0 = 제한 비활성화 · 기본값)</label>
+          <input id="st-cooldown" class="input" type="number" min="0" max="5" value="0">
+        </div>
+        <div class="field">
+          <label for="st-persona-target">전용 페르소나 지정 (선택 · 별도 페르소나 로어북용)</label>
+          <input id="st-persona-target" class="input" type="text" placeholder="예: 기사 레온 (비우면 일반 봇 목록)">
+        </div>
+        <div class="field">
+          <label>권장 선곡 우선순위</label>
+          <div class="row">
+            <button type="button" class="btn active" data-st-policy="balanced">균형</button>
+            <button type="button" class="btn" data-st-policy="character-first">등장인물</button>
+            <button type="button" class="btn" data-st-policy="mood-first">분위기</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <button type="button" class="btn" id="st-dedup-uri" disabled>중복 URI 없음</button>
+        <button type="button" class="btn" id="st-fix-ids" disabled>중복/오류 ID 자동 정리</button>
+      </div>
+    </section>
+
+    <!-- 2. 내 Spotify 플레이리스트 직접 가져오기 (접이식) -->
+    <section class="card">
+      <details class="details-box" id="st-spotify-details">
+        <summary>2. 내 Spotify 플레이리스트 직접 가져오기 (선택 · PKCE 안전 연결)</summary>
+        <div class="details-body">
+          <p class="sub">2026 Spotify 정책에 따라 <b>본인 소유·협업 플레이리스트</b>의 수록곡을 <code>/items</code> 경로로 안전하게 불러옵니다. 토큰은 브라우저 메모리에만 임시 보관되며 파일에 저장되지 않습니다.</p>
+          <div class="row">
+            <span class="pill" id="st-sp-status">○ 미연결</span>
+            <a class="btn ghost" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify 개발자 대시보드 열기</a>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="st-sp-client-id">Spotify Client ID (앱 설정에서 복사)</label>
+              <input id="st-sp-client-id" class="input" type="text" placeholder="32자리 영문·숫자 Client ID">
+            </div>
+            <div class="field">
+              <label for="st-sp-redirect">Redirect URI (개발자 대시보드에 그대로 등록)</label>
+              <div class="row">
+                <input id="st-sp-redirect" class="input" style="flex:1;min-width:180px;" type="text" value="http://127.0.0.1:8888/callback">
+                <button type="button" class="btn" id="st-sp-copy-redirect">주소 복사</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="row">
+            <button type="button" class="btn primary" id="st-sp-make-url">1단계: Spotify 로그인 주소 만들기</button>
+            <button type="button" class="btn" id="st-sp-open-login">새 탭으로 로그인 열기</button>
+            <button type="button" class="btn ghost" id="st-sp-copy-url">로그인 주소 복사</button>
+          </div>
+          <input id="st-sp-auth-url" class="input" type="text" readonly placeholder="로그인 주소를 만들면 여기에 표시됩니다">
+
+          <div class="field">
+            <label for="st-sp-callback">2단계: 로그인 후 이동된 주소창 URL(<code>http://127.0.0.1:8888/callback?code=...</code>) 붙여넣기</label>
+            <div class="row">
+              <input id="st-sp-callback" class="input" style="flex:1;min-width:220px;" type="text" placeholder="연결할 수 없음 페이지가 떠도 정상입니다! 주소창 전체를 복사해 붙여넣으세요">
+              <button type="button" class="btn primary" id="st-sp-connect">연결 완료</button>
+              <button type="button" class="btn" id="st-sp-fetch-pl">내 플레이리스트 목록 불러오기</button>
+            </div>
+          </div>
+
+          <div class="playlist-grid" id="st-sp-playlists"></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 2-2. AI OST 추천 & Spotify 실시간 곡 검색·매칭 -->
+    <section class="card" id="st-rec-card">
+      <h2>2-2. ✨ AI OST 추천 &amp; Spotify 실시간 곡 검색 · 일괄 매칭</h2>
+      <p class="sub">봇 설명과 원하는 장르를 바탕으로 AI 추천 목록을 만든 뒤, <b>Spotify 검색 API (2026 limit≤10)</b>로 실제 트랙 URI를 일괄 검증·매칭합니다. Spotify 연결(위 2번)을 먼저 마치면 검색과 매칭을 바로 사용할 수 있습니다.</p>
+
+      <details class="details-box" id="st-sp-search-details">
+        <summary>Spotify 곡 키워드 직접 검색해 추가하기 (최대 10곡)</summary>
+        <div class="details-body">
+          <div class="row">
+            <input id="st-sp-search-q" class="input" style="flex:1;min-width:200px;" type="text" placeholder="곡 제목, 아티스트, 또는 장르 (예: Studio Ghibli piano)">
+            <button type="button" class="btn primary" id="st-sp-search-btn">Spotify 검색</button>
+          </div>
+          <div class="track-list" id="st-sp-search-results"></div>
+        </div>
+      </details>
+
+      <details class="details-box" id="st-rec-details" open>
+        <summary>봇 설명 · 장르 기반 AI 추천 생성 &amp; Spotify 전곡 자동 매칭</summary>
+        <div class="details-body">
+          <div class="field">
+            <label for="st-rec-desc">봇 디스크립션 · 세계관 · 등장인물</label>
+            <textarea id="st-rec-desc" class="textarea" placeholder="예: 중세 다크 판타지 세계관. 냉철한 여기사 엘리나와 함께 저주받은 성을 탐험한다."></textarea>
+          </div>
+          <div class="field">
+            <label for="st-rec-lore-extra">추가 로어북 / 세계관 · 장소 · 인물 상세 (선택)</label>
+            <textarea id="st-rec-lore-extra" class="textarea" placeholder="곡 분위기에 반영하고 싶은 로어북 항목 내용을 붙여넣으면 AI 추천 프롬프트에 함께 포함됩니다."></textarea>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="st-rec-genres">선호 장르 · 분위기</label>
+              <input id="st-rec-genres" class="input" type="text" placeholder="예: 다크 판타지, 오케스트라, 잔잔한 피아노, 재즈">
+            </div>
+            <div class="field">
+              <label for="st-rec-ref">참고 작품 · 아티스트 (선택)</label>
+              <input id="st-rec-ref" class="input" type="text" placeholder="예: 니어 오토마타, 지브리, 사와노 히로유키">
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="st-rec-vocal">보컬 스타일</label>
+              <select id="st-rec-vocal" class="select">
+                <option value="any">상관없음 (장면에 맞춰 혼합)</option>
+                <option value="instrumental">연주곡 / BGM 위주</option>
+                <option value="vocal">보컬곡 포함</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="st-rec-count">추천 곡 수 (2026 쿼터 보호 3~12곡)</label>
+              <select id="st-rec-count" class="select">
+                <option value="4">4곡</option>
+                <option value="6" selected>6곡 (권장)</option>
+                <option value="8">8곡</option>
+                <option value="10">10곡</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row">
+            <button type="button" class="btn primary" id="st-rec-copy-prompt">1단계: AI 추천 프롬프트 복사 (ChatGPT · Gemini · Claude용)</button>
+          </div>
+
+          <details class="details-box" id="st-rec-ext-llm-details">
+            <summary>(선택) 외부 OpenAI / Gemini API로 여기서 바로 추천 JSON 생성하기</summary>
+            <div class="details-body">
+              <p class="sub">API 키는 브라우저 메모리에만 임시 사용되며 파일·스토리지에 저장되거나 내보내기에 절대 포함되지 않습니다.</p>
+              <div class="grid-3">
+                <div class="field">
+                  <label for="st-rec-llm-provider">API 제공자</label>
+                  <select id="st-rec-llm-provider" class="select">
+                    <option value="openai">OpenAI 호환 API</option>
+                    <option value="gemini">Google Gemini REST API</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="st-rec-llm-model">모델명</label>
+                  <input id="st-rec-llm-model" class="input" type="text" placeholder="예: gpt-4o-mini 또는 gemini-2.0-flash">
+                </div>
+                <div class="field">
+                  <label for="st-rec-llm-key">API Key (메모리 전용)</label>
+                  <input id="st-rec-llm-key" class="input" type="password" autocomplete="off" placeholder="sk-... 또는 AIza...">
+                </div>
+              </div>
+              <div class="field">
+                <label for="st-rec-llm-endpoint">커스텀 엔드포인트 URL (선택 · 비우면 기본 공식 주소 사용)</label>
+                <input id="st-rec-llm-endpoint" class="input" type="text" placeholder="예: https://api.openai.com/v1/chat/completions">
+              </div>
+              <div class="row">
+                <button type="button" class="btn primary" id="st-rec-llm-run">✨ 외부 AI로 추천 JSON 바로 생성</button>
+              </div>
+            </div>
+          </details>
+
+          <div class="field">
+            <label for="st-rec-json">2단계: AI가 생성한 추천 JSON 붙여넣기 → Spotify 전곡 URI 자동 매칭</label>
+            <textarea id="st-rec-json" class="textarea" placeholder='[{"title":"Song Title","artist":"Artist","searchQuery":"Song Title Artist","characters":[],"moods":["긴장"],"note":"전투 시작","priority":3}]'></textarea>
+          </div>
+          <div class="row">
+            <button type="button" class="btn primary" id="st-rec-match-btn">2단계: Spotify에서 전곡 URI 자동 매칭</button>
+            <button type="button" class="btn ghost" id="st-rec-clear-results">추천 결과 비우기</button>
+          </div>
+
+          <div class="track-list" id="st-rec-results"></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 3. 곡 직접 추가 (1곡 / 여러 줄 일괄) -->
+    <section class="card">
+      <h2>3. 곡 직접 추가 (1곡 또는 여러 줄 일괄 입력)</h2>
+      <div class="grid-3">
+        <div class="field">
+          <label for="st-one-uri">Spotify 트랙 링크 또는 URI</label>
+          <input id="st-one-uri" class="input" type="text" placeholder="https://open.spotify.com/track/...">
+        </div>
+        <div class="field">
+          <label for="st-one-title">곡 제목</label>
+          <input id="st-one-title" class="input" type="text" placeholder="예: Midnight Sonata">
+        </div>
+        <div class="field">
+          <label for="st-one-artist">아티스트 (선택)</label>
+          <div class="row">
+            <input id="st-one-artist" class="input" style="flex:1;min-width:120px;" type="text" placeholder="예: Studio Orchestra">
+            <button type="button" class="btn primary" id="st-add-one">+ 1곡 추가</button>
+          </div>
+        </div>
+      </div>
+
+      <details class="details-box" id="st-bulk-add-details">
+        <summary>여러 곡 한 번에 붙여넣기 (줄마다 <code>링크</code> 또는 <code>링크 | 제목 | 아티스트</code>)</summary>
+        <div class="details-body">
+          <textarea id="st-bulk-lines" class="textarea" placeholder="https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b | Rainy Afternoon | Acoustic Trio&#10;spotify:track:4cOdK2wGLETKBW3PvgPWqT | Crimson Waltz | Example Composer"></textarea>
+          <div class="row">
+            <button type="button" class="btn primary" id="st-add-bulk">여러 곡 일괄 추가</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 4. 검색·필터·정렬 & 선택 곡 일괄 태깅 -->
+    <section class="card">
+      <div class="row-between">
+        <h2 id="st-track-count-label">수록곡 편집 (0 / 전체 0곡)</h2>
+        <div class="row">
+          <button type="button" class="btn primary" id="st-open-modal">📋 내부 팝업 창으로 전체 보기</button>
+          <button type="button" class="btn ghost" id="st-select-visible">현재 목록 전체 선택</button>
+          <button type="button" class="btn ghost" id="st-clear-selection">선택 해제</button>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="field">
+          <label for="st-search">검색 (제목·아티스트·ID·인물·태그·설명)</label>
+          <input id="st-search" class="input" type="text" placeholder="검색어를 입력하세요">
+        </div>
+        <div class="field">
+          <label for="st-filter">필터</label>
+          <select id="st-filter" class="select">
+            <option value="all">전체 보기</option>
+            <option value="untagged">태그/설명 미입력 곡만</option>
+            <option value="duplicates">중복 URI 곡만</option>
+            <option value="climax">우선순위 3 (클라이맥스)만</option>
+            <option value="character">전용 등장인물 지정 곡만</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="st-sort">정렬</label>
+          <select id="st-sort" class="select">
+            <option value="default">기본 순서</option>
+            <option value="title">곡 제목순</option>
+            <option value="artist">아티스트순</option>
+            <option value="priority">우선순위 높은순</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 다중 선택 일괄 태그 편집 바 -->
+      <div class="bulk-bar" id="st-bulk-bar" style="display:none;">
+        <div class="row-between">
+          <strong>선택된 곡 <span id="st-selected-count">0</span>곡 일괄 편집</strong>
+          <button type="button" class="btn danger" id="st-bulk-delete">선택 곡 일괄 삭제</button>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="st-bulk-chars">추가할 등장인물 (쉼표 구분)</label>
+            <input id="st-bulk-chars" class="input" type="text" placeholder="예: 엘리나">
+          </div>
+          <div class="field">
+            <label for="st-bulk-moods">추가할 분위기 태그 (쉼표 구분)</label>
+            <input id="st-bulk-moods" class="input" type="text" placeholder="예: 긴장, 밤">
+          </div>
+        </div>
+        <div class="row">
+          <select id="st-bulk-prio" class="select" style="max-width:210px;">
+            <option value="">우선순위 변경 안 함</option>
+            <option value="1">우선순위 1 (일반)</option>
+            <option value="2">우선순위 2 (캐릭터/이벤트)</option>
+            <option value="3">우선순위 3 (클라이맥스)</option>
+          </select>
+          <select id="st-bulk-repeat" class="select" style="max-width:210px;">
+            <option value="">반복 설정 변경 안 함</option>
+            <option value="true">한 곡 반복: ON</option>
+            <option value="false">한 곡 반복: OFF</option>
+          </select>
+          <button type="button" class="btn primary" id="st-bulk-apply">선택 곡에 일괄 적용</button>
+        </div>
+      </div>
+
+      <div class="track-list" id="st-track-list"></div>
+    </section>
+
+    <!-- 5. 내보내기 & 불러오기 -->
+    <section class="card">
+      <h2>5. 봇 카드 로어북 내보내기 &amp; 불러오기</h2>
+      <div class="row">
+        <button type="button" class="btn primary" id="st-copy-lore">로어북 내용 복사 (RisuPotify.Music.List)</button>
+        <button type="button" class="btn" id="st-download-txt">파일로 저장 (.txt)</button>
+        <button type="button" class="btn ghost" id="st-import-file-btn">목록 파일 열기 (.txt)</button>
+        <input type="file" id="st-import-file" class="hidden-input" accept=".txt,.json,text/plain,application/json">
+      </div>
+
+      <div class="field">
+        <label for="st-export-preview">내보내기 결과 미리보기</label>
+        <textarea id="st-export-preview" class="textarea" readonly placeholder="[로어북 내용 복사]를 누르거나 곡을 편집하면 결과가 여기에 표시됩니다"></textarea>
+      </div>
+
+      <details class="details-box" id="st-import-paste-details">
+        <summary>로어북 목록 텍스트 붙여넣어 불러오기</summary>
+        <div class="details-body">
+          <textarea id="st-import-paste" class="textarea" placeholder="[리스포티파이|...] 간편 로어북 목록을 붙여넣으세요"></textarea>
+          <div class="row">
+            <button type="button" class="btn primary" id="st-import-paste-btn">붙여넣은 목록 불러오기</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="details-box">
+        <summary>봇 제작자 빠른 배포 가이드 (로어북 이름: RisuPotify.Music.List)</summary>
+        <div class="details-body">
+          <p class="sub">1. 봇 편집 화면의 <b>로어북(Lorebook)</b>에 새 항목을 추가합니다.</p>
+          <p class="sub">2. 항목 이름(Comment)에 <span class="mono-code">RisuPotify.Music.List</span>를 입력하고, 활성화 키(Activation Key)에는 <span class="mono-code">__risupotify_music_list__</span>를 입력합니다. <b>항상 활성화(Always Active)는 반드시 OFF</b>로 두세요.</p>
+          <p class="sub">3. 내용(Content) 칸에 위에서 복사한 로어북 내용을 그대로 붙여넣고 저장하면 완료입니다! (플러그인 내 제작자 스튜디오에서는 버튼 한 번으로 이 로어북 항목을 자동 저장할 수 있습니다.)</p>
+        </div>
+      </details>
+    </section>
+
+    <footer class="brand-card" aria-label="MiroseV 브랜드 및 프로젝트 정보">
+      <img class="brand-banner" src="__BRAND_BANNER_URI__" width="520" height="223" loading="lazy" decoding="async" alt="MiroseV Brand Banner">
+      <div class="brand-body">
+        <div class="brand-head">
+          <img class="brand-avatar" src="__BRAND_CHARACTER_URI__" width="52" height="52" loading="lazy" decoding="async" alt="MiroseV">
+          <div>
+            <div class="brand-title">RisuPotify v__VERSION__ by MiroseV</div>
+            <p class="sub">Mirose Venner, The Gardener of the Poisoned Labyrinth (Mirose / 미로즈) · RisuAI · PocketRisu 네이티브 자동 업데이트 지원</p>
+          </div>
+        </div>
+        <div class="row">
+          <a class="btn ghost" href="__REPO_URL__" target="_blank" rel="noopener noreferrer">MiroseV GitHub 저장소 ↗</a>
+          <button type="button" class="btn ghost" id="st-brand-copy-repo" data-url="__REPO_URL__">저장소 주소 복사</button>
+          <a class="btn ghost" href="__PROFILE_URL__" target="_blank" rel="noopener noreferrer">MiroseV 프로필 ↗</a>
+          <button type="button" class="btn ghost" id="st-brand-copy-profile" data-url="__PROFILE_URL__">프로필 주소 복사</button>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <div class="studio-modal-backdrop" id="st-tracks-modal">
+    <div class="studio-modal">
+      <div class="studio-modal-head">
+        <strong id="st-modal-title">전체 수록곡 빠른 확인 · 삭제</strong>
+        <button type="button" class="btn primary" id="st-close-modal">닫기 ✕</button>
+      </div>
+      <div class="studio-modal-body" id="st-modal-body"></div>
+    </div>
+  </div>
+
+  <script>
+/*__STUDIO_JS__*/
+  </script>
+</body>
+</html>
+<!-- RisuPotify 플레이리스트 제작기 v__VERSION__ by MiroseV — END -->
