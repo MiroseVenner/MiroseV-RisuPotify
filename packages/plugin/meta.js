@@ -9,9 +9,7 @@ const PLUGIN_VERSION = '0.2.0';
 
 const BRAND_META = Object.freeze({
   brand: 'MiroseV',
-  alias: 'Mirose / 미로즈',
-  fullName: 'Mirose Venner, The Gardener of the Poisoned Labyrinth',
-  authorCredit: 'MiroseV (Mirose Venner)',
+  authorCredit: 'MiroseV',
   profileUrl: 'https://github.com/MiroseVenner/',
   repoUrl: 'https://github.com/MiroseVenner/MiroseV-RisuPotify',
   updateUrl: 'https://raw.githubusercontent.com/MiroseVenner/MiroseV-RisuPotify/main/dist/risupotify.js'
@@ -26,7 +24,6 @@ const PLUGIN_META = Object.freeze({
   version: PLUGIN_VERSION,
   brand: BRAND_META.brand,
   author: BRAND_META.authorCredit,
-  authorFullName: BRAND_META.fullName,
   profileUrl: BRAND_META.profileUrl,
   repoUrl: BRAND_META.repoUrl,
   updateUrl: BRAND_META.updateUrl,

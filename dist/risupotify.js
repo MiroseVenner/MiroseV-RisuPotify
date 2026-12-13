@@ -9,8 +9,7 @@
 
 /*
  * RisuPotify v0.2.0 by MiroseV
- * Author: MiroseV (Mirose Venner)
- * Full Name: Mirose Venner, The Gardener of the Poisoned Labyrinth
+ * Author: MiroseV
  * GitHub: https://github.com/MiroseVenner/MiroseV-RisuPotify
  * 공식 RisuAI와 PocketRisu만 공식 지원합니다. 그 외 비공식 RisuAI 포크는 지원하지 않습니다.
  * Built from packages/plugin/ by scripts/build_plugin.mjs
@@ -8609,9 +8608,7 @@
 
     const BRAND_META = Object.freeze({
       brand: 'MiroseV',
-      alias: 'Mirose / 미로즈',
-      fullName: 'Mirose Venner, The Gardener of the Poisoned Labyrinth',
-      authorCredit: 'MiroseV (Mirose Venner)',
+      authorCredit: 'MiroseV',
       profileUrl: 'https://github.com/MiroseVenner/',
       repoUrl: 'https://github.com/MiroseVenner/MiroseV-RisuPotify',
       updateUrl: 'https://raw.githubusercontent.com/MiroseVenner/MiroseV-RisuPotify/main/dist/risupotify.js'
@@ -8626,7 +8623,6 @@
       version: PLUGIN_VERSION,
       brand: BRAND_META.brand,
       author: BRAND_META.authorCredit,
-      authorFullName: BRAND_META.fullName,
       profileUrl: BRAND_META.profileUrl,
       repoUrl: BRAND_META.repoUrl,
       updateUrl: BRAND_META.updateUrl,
@@ -13045,7 +13041,7 @@
               <footer class="rm-card" id="rm-wiz-brand-footer">
                 <div class="rm-brand-head">
                   <img class="rm-brand-mark" src="${BRAND_LOGO_DATA_URI}" width="18" height="18" alt="MiroseV">
-                  <span class="rm-hint"><strong>${escapeHtml(PLUGIN_META.headerDisplayName)}</strong> · ${escapeHtml(BRAND_META.fullName)}</span>
+                  <span class="rm-hint"><strong>${escapeHtml(PLUGIN_META.headerDisplayName)}</strong> · 공식 RisuAI · PocketRisu 전용</span>
                 </div>
                 <div class="rm-brand-link-row">
                   <input id="rm-wiz-repo-url" class="rm-input rm-brand-url" type="text" readonly value="${escapeHtml(BRAND_META.repoUrl)}">
@@ -14524,7 +14520,7 @@
                     <img class="rm-brand-avatar" src="${BRAND_CHARACTER_DATA_URI}" width="48" height="48" loading="lazy" decoding="async" alt="MiroseV">
                     <div class="rm-sp-row-text">
                       <span class="rm-sp-row-title">${escapeHtml(PLUGIN_META.headerDisplayName)}</span>
-                      <span class="rm-sp-row-desc">${escapeHtml(BRAND_META.fullName)} (${escapeHtml(BRAND_META.alias)}) · RisuAI · PocketRisu 네이티브 자동 업데이트 지원</span>
+                      <span class="rm-sp-row-desc">공식 RisuAI · PocketRisu 전용 · 네이티브 자동 업데이트 지원</span>
                     </div>
                   </div>
                   <div class="rm-brand-links">

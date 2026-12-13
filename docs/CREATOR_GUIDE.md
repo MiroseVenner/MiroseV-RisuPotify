@@ -92,4 +92,4 @@
 
 ---
 
-> **RisuPotify v0.2.0 by MiroseV** (`Mirose Venner, The Gardener of the Poisoned Labyrinth`) · https://github.com/MiroseVenner/MiroseV-RisuPotify
+> **RisuPotify v0.2.0 by MiroseV** · https://github.com/MiroseVenner/MiroseV-RisuPotify

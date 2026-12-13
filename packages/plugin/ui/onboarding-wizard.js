@@ -332,7 +332,7 @@ function createOnboardingWizard({
           <footer class="rm-card" id="rm-wiz-brand-footer">
             <div class="rm-brand-head">
               <img class="rm-brand-mark" src="${BRAND_LOGO_DATA_URI}" width="18" height="18" alt="MiroseV">
-              <span class="rm-hint"><strong>${escapeHtml(PLUGIN_META.headerDisplayName)}</strong> · ${escapeHtml(BRAND_META.fullName)}</span>
+              <span class="rm-hint"><strong>${escapeHtml(PLUGIN_META.headerDisplayName)}</strong> · 공식 RisuAI · PocketRisu 전용</span>
             </div>
             <div class="rm-brand-link-row">
               <input id="rm-wiz-repo-url" class="rm-input rm-brand-url" type="text" readonly value="${escapeHtml(BRAND_META.repoUrl)}">

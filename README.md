@@ -7,7 +7,6 @@
 공식 **RisuAI** · **PocketRisu** 전용 **Spotify Connect 연동 AI 배경음악(BGM) 플러그인**입니다.  
 대화 장면의 분위기와 등장인물에 맞춰 사용자의 공식 Spotify 앱(PC · 모바일 · 웹)을 무광고 · 정식 음질로 자동 제어합니다.
 
-> **제작:** **MiroseV** (`Mirose / 미로즈` · *Mirose Venner, The Gardener of the Poisoned Labyrinth*)  
 > **GitHub 저장소:** https://github.com/MiroseVenner/MiroseV-RisuPotify · **프로필:** https://github.com/MiroseVenner/  
 > **현재 버전:** `v0.2.0` (RisuAI Plugin API `v3.0` · **네이티브 자동 업데이트 지원**)
 
@@ -67,6 +66,5 @@
   <img src="assets/brand/brand-logo.jpg" alt="MiroseV Logo" width="64">
 </p>
 
-- **제작자:** **MiroseV** (*Mirose Venner, The Gardener of the Poisoned Labyrinth* · `Mirose / 미로즈`)
 - **라이선스:** 제작자가 직접 작성한 플러그인 코드·오프라인 제작기·문서·아이콘 아트워크는 **CC0 1.0 Universal**로 공개합니다.
 - **제3자 상표 안내:** Spotify, RisuAI, PocketRisu, OpenRouter, TypeSafe(Jev) 등 제3자의 상표·API·서비스 권리는 각 원권리자에게 있으며 CC0 적용 대상에서 제외됩니다.

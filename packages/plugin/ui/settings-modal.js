@@ -1017,7 +1017,7 @@ function createSettingsModal({
                 <img class="rm-brand-avatar" src="${BRAND_CHARACTER_DATA_URI}" width="48" height="48" loading="lazy" decoding="async" alt="MiroseV">
                 <div class="rm-sp-row-text">
                   <span class="rm-sp-row-title">${escapeHtml(PLUGIN_META.headerDisplayName)}</span>
-                  <span class="rm-sp-row-desc">${escapeHtml(BRAND_META.fullName)} (${escapeHtml(BRAND_META.alias)}) · RisuAI · PocketRisu 네이티브 자동 업데이트 지원</span>
+                  <span class="rm-sp-row-desc">공식 RisuAI · PocketRisu 전용 · 네이티브 자동 업데이트 지원</span>
                 </div>
               </div>
               <div class="rm-brand-links">
