@@ -1702,7 +1702,19 @@
       let lastSettledTurnSig = '';
       const openingSeedDoneChats = new Set();
       let rootObserver = null;
+      let scriptHandlersRegistered = false;
       let unloaded = false;
+
+      async function ensureScriptHandlers() {
+        if (scriptHandlersRegistered) return true;
+        const [okDisplay, okInput, okOutput] = await Promise.all([
+          hostAdapter.addRisuScriptHandler('display', displayHandler),
+          hostAdapter.addRisuScriptHandler('input', inputHandler),
+          hostAdapter.addRisuScriptHandler('output', outputHandler)
+        ]);
+        scriptHandlersRegistered = Boolean(okDisplay || okInput || okOutput);
+        return scriptHandlersRegistered;
+      }
       const OUTPUT_SETTLE_MS = Number.isFinite(Number(options.outputSettleMs))
         ? Math.max(0, Number(options.outputSettleMs))
         : 1400;
@@ -2730,15 +2742,40 @@
         onOpenWizard: async (step) => {
           await onboardingWizard.open(step || 1);
         },
+        onRequestPermissions: async ({ forceHide = true } = {}) => {
+          const currentCfg = await storage.getConfig();
+          return hostAdapter.requestAllPermissions('권한 4종 사전 확인', {
+            requireDbWrite: false,
+            forceHide,
+            registerHandlers: true,
+            registerScriptHandlers: ensureScriptHandlers,
+            hostOverride: currentCfg.hostOverride
+          });
+        },
         onOpenChange: (isOpen) => {
           if (!isOpen && !unloaded) menuBadge.scheduleSync();
         }
       });
 
+      if (typeof hostAdapter.setContainerLifecycle === 'function') {
+        hostAdapter.setContainerLifecycle({
+          isContainerOpen: isPluginModalOpen,
+          isUnloaded: () => unloaded
+        });
+      }
+
       const settingRegistered = await refreshMenuLabel();
-      await hostAdapter.addRisuScriptHandler('display', displayHandler);
-      await hostAdapter.addRisuScriptHandler('input', inputHandler);
-      await hostAdapter.addRisuScriptHandler('output', outputHandler);
+      const cfgInit = await storage.getConfig();
+      const initPerms =
+        typeof hostAdapter.requestAllPermissions === 'function'
+          ? await hostAdapter.requestAllPermissions('초기 설치 · 업데이트 권한 확인', {
+              requireDbWrite: false,
+              registerHandlers: true,
+              registerScriptHandlers: ensureScriptHandlers,
+              hostOverride: cfgInit.hostOverride
+            })
+          : null;
+      await ensureScriptHandlers();
       await hostAdapter.addRisuChatListener('input', async (ev) => {
         const txt = typeof ev === 'string' ? ev : ev && typeof ev.data === 'string' ? ev.data : '';
         scheduleOpeningSeed(txt);
@@ -2885,6 +2922,10 @@
         await hostAdapter.removeRisuScriptHandler('display', displayHandler);
         await hostAdapter.removeRisuScriptHandler('input', inputHandler);
         await hostAdapter.removeRisuScriptHandler('output', outputHandler);
+        scriptHandlersRegistered = false;
+        if (typeof hostAdapter.resetPermissionCache === 'function') {
+          hostAdapter.resetPermissionCache();
+        }
         if (miniPlayer) await miniPlayer.destroy();
         await menuBadge.destroy();
         await hostAdapter.hideContainer();
@@ -2912,6 +2953,7 @@
         ok: true,
         meta: PLUGIN_META,
         settingRegistered,
+        initPerms,
         autoCallbackCompleted,
         diagnostics,
         hostAdapter,
@@ -5144,6 +5186,40 @@
       const hostInfoCache = new Map();
       let personaDbCache = null; // { fetchedAt, data }
       const PERSONA_CACHE_TTL_MS = 30000;
+      const grantedPerms = new Set();
+      const lastPermStatus = {
+        supported: Boolean(api && typeof api.requestPluginPermission === 'function'),
+        dbRead: false,
+        dbWrite: false,
+        mainDom: false,
+        replacer: false,
+        checked: false,
+        denied: []
+      };
+      let isContainerOpenFn = () => false;
+      let isUnloadedFn = () => false;
+
+      function setContainerLifecycle({ isContainerOpen = null, isUnloaded = null } = {}) {
+        if (typeof isContainerOpen === 'function') isContainerOpenFn = isContainerOpen;
+        if (typeof isUnloaded === 'function') isUnloadedFn = isUnloaded;
+      }
+
+      function resetPermissionCache() {
+        grantedPerms.clear();
+        lastPermStatus.dbRead = false;
+        lastPermStatus.dbWrite = false;
+        lastPermStatus.mainDom = false;
+        lastPermStatus.replacer = false;
+        lastPermStatus.checked = false;
+        lastPermStatus.denied = [];
+      }
+
+      function getPermissionStatus() {
+        return {
+          ...lastPermStatus,
+          denied: lastPermStatus.denied.slice()
+        };
+      }
 
       function clearHostCache() {
         cachedRuntimeInfo = undefined;
@@ -5359,7 +5435,31 @@
         return null;
       }
 
-      async function writeDatabase(dbPatch, { hostOverride = 'auto' } = {}) {
+      async function withContainerHiddenForPermission(fn) {
+        const shouldToggle =
+          Boolean(isContainerOpenFn()) &&
+          Boolean(api && typeof api.hideContainer === 'function' && typeof api.showContainer === 'function');
+        if (shouldToggle) {
+          try {
+            await api.hideContainer();
+          } catch (_err) {
+            // ignore
+          }
+        }
+        try {
+          return await fn();
+        } finally {
+          if (shouldToggle && Boolean(isContainerOpenFn()) && !Boolean(isUnloadedFn())) {
+            try {
+              await api.showContainer('fullscreen');
+            } catch (_err) {
+              // ignore
+            }
+          }
+        }
+      }
+
+      async function ensureDbWritePermission(purpose = '데이터베이스 저장', { forceHide = false, hostOverride = 'auto' } = {}) {
         if (!api) {
           return { ok: false, code: 'NO_HOST_API', message: 'RisuAI/PocketRisu API를 찾을 수 없습니다.' };
         }
@@ -5382,54 +5482,225 @@
           };
         }
 
-        // requestPluginPermission이 존재하는 호스트(공식 RisuAI 포함)는 반드시 권한 승인 필요
+        // requestPluginPermission이 존재하는 호스트(공식 RisuAI 포함)는 반드시 권한 승인 필요 (거부 시 setDatabaseLite 우회 금지)
         if (hostInfo.capabilities.hasRequestPluginPermission) {
+          const needHide = Boolean(isContainerOpenFn()) && (forceHide || !grantedPerms.has('dbWrite'));
           let granted = false;
           try {
-            granted = Boolean(await api.requestPluginPermission('dbWrite'));
+            granted = Boolean(
+              needHide
+                ? await withContainerHiddenForPermission(() => api.requestPluginPermission('dbWrite'))
+                : await api.requestPluginPermission('dbWrite')
+            );
           } catch (_err) {
             granted = false;
           }
           if (!granted) {
-            // 절대 setDatabaseLite()로 우회하지 않음!
+            grantedPerms.delete('dbWrite');
+            lastPermStatus.dbWrite = false;
             return {
               ok: false,
               code: 'DB_WRITE_DENIED',
-              message: '호스트에서 dbWrite 권한이 거부되었습니다. 설정 변경을 취소합니다.'
+              message: `${purpose} 중단: 호스트에서 dbWrite 권한이 거부되었습니다. 다른 경로로 우회하지 않고 취소합니다.`
             };
           }
-          if (typeof api.setDatabase === 'function') {
-            await api.setDatabase(dbPatch);
-            return { ok: true, method: 'setDatabase', host: hostInfo.effectiveHost };
-          }
-          if (typeof api.setDatabaseLite === 'function') {
-            await api.setDatabaseLite(dbPatch);
-            return { ok: true, method: 'setDatabaseLite', host: hostInfo.effectiveHost };
-          }
-          return {
-            ok: false,
-            code: 'DB_WRITE_UNAVAILABLE',
-            message: '호스트의 DB 쓰기 API를 사용할 수 없습니다.'
-          };
+          grantedPerms.add('dbWrite');
+          lastPermStatus.dbWrite = true;
+          return { ok: true, method: 'requestPluginPermission', host: hostInfo.effectiveHost, hostInfo };
         }
 
-        // PocketRisu 경로 (requestPluginPermission 미보유 + 사용자가 명시 선택 또는 PocketRisu 확인됨)
+        // PocketRisu 경로 (requestPluginPermission 미보유 + PocketRisu 확인/명시 선택)
         if (hostInfo.effectiveHost === 'pocketrisu') {
-          if (typeof api.setDatabaseLite === 'function') {
-            await api.setDatabaseLite(dbPatch);
-            return { ok: true, method: 'setDatabaseLite', host: 'pocketrisu' };
-          }
-          if (typeof api.setDatabase === 'function') {
-            await api.setDatabase(dbPatch);
-            return { ok: true, method: 'setDatabase', host: 'pocketrisu' };
+          if (typeof api.setDatabaseLite === 'function' || typeof api.setDatabase === 'function') {
+            lastPermStatus.dbWrite = true;
+            return { ok: true, method: 'pocketrisu', host: 'pocketrisu', hostInfo };
           }
         }
 
         return {
           ok: false,
           code: 'DB_WRITE_UNAVAILABLE',
-          message: '현재 호스트에서 DB 쓰기 경로를 사용할 수 없습니다.'
+          message: `${purpose} 중단: 현재 호스트에서 DB 쓰기 권한 API를 사용할 수 없습니다.`
         };
+      }
+
+      /**
+       * 장미서재(BriarStudy) · 창냄(ChangNaem) 검증 패턴:
+       * 설치·업데이트(초기 로드) 및 수동 [권한 4종 확인] 시 필요한 RisuAI v3 권한 4종을 한 번에 획득합니다.
+       * 1) DB 읽기 (경량 페르소나 키 4종 조회)
+       * 2) 화면(DOM) 제어 (getRootDocument)
+       * 3) 채팅 스크립트 훅 (display/input/output 멱등 등록)
+       * 4) DB 쓰기 (requestPluginPermission('dbWrite') — 거부 시 절대 우회 금지)
+       */
+      async function requestAllPermissions(
+        purpose = '권한 4종 확인',
+        {
+          requireDbWrite = false,
+          forceHide = false,
+          registerHandlers = true,
+          registerScriptHandlers = null,
+          hostOverride = 'auto'
+        } = {}
+      ) {
+        const res = {
+          supported: Boolean(api && typeof api.requestPluginPermission === 'function'),
+          dbRead: false,
+          dbWrite: false,
+          mainDom: false,
+          replacer: false,
+          checked: true,
+          denied: []
+        };
+
+        const run = async () => {
+          // 1. DB 읽기 (경량 키 조회 + 페르소나 캐시 워밍)
+          if (api && typeof api.getDatabase === 'function') {
+            try {
+              const db = await getDatabase(['personas', 'selectedPersona', 'username', 'personaPrompt']);
+              if (db && typeof db === 'object') {
+                personaDbCache = { fetchedAt: Date.now(), data: db };
+                res.dbRead = true;
+                grantedPerms.add('dbRead');
+              }
+            } catch (_err) {
+              // ignore
+            }
+          }
+          if (!res.dbRead) res.denied.push('DB 읽기');
+
+          // 2. 화면(DOM) 제어
+          if (api && typeof api.getRootDocument === 'function') {
+            try {
+              const doc = await getRootDocument();
+              if (doc) {
+                res.mainDom = true;
+                grantedPerms.add('mainDom');
+              }
+            } catch (_err) {
+              // ignore
+            }
+          }
+          if (!res.mainDom) res.denied.push('화면(DOM) 제어');
+
+          // 3. 채팅 스크립트 훅
+          if (registerHandlers && typeof registerScriptHandlers === 'function') {
+            try {
+              res.replacer = Boolean(await registerScriptHandlers());
+              if (res.replacer) grantedPerms.add('replacer');
+            } catch (_err) {
+              res.replacer = false;
+            }
+          } else {
+            res.replacer = grantedPerms.has('replacer');
+          }
+          if (!res.replacer) res.denied.push('채팅 스크립트 훅');
+
+          // 4. DB 쓰기
+          if (api && typeof api.requestPluginPermission === 'function') {
+            let ok = false;
+            try {
+              ok = Boolean(await api.requestPluginPermission('dbWrite'));
+            } catch (_err) {
+              ok = false;
+            }
+            if (ok) {
+              grantedPerms.add('dbWrite');
+              res.dbWrite = true;
+            } else {
+              grantedPerms.delete('dbWrite');
+              res.dbWrite = false;
+              res.denied.push('DB 쓰기');
+              if (requireDbWrite) {
+                throw new Error(`${purpose} 중단: 데이터베이스 쓰기(dbWrite) 권한이 거부되었습니다.`);
+              }
+            }
+          } else {
+            const hostInfo = await detectHost(hostOverride);
+            if (
+              hostInfo.effectiveHost === 'pocketrisu' &&
+              (typeof api.setDatabaseLite === 'function' || typeof api.setDatabase === 'function')
+            ) {
+              res.dbWrite = true;
+            } else {
+              res.denied.push('DB 쓰기');
+              if (requireDbWrite) {
+                throw new Error(`${purpose} 중단: requestPluginPermission("dbWrite") API를 사용할 수 없습니다.`);
+              }
+            }
+          }
+        };
+
+        const needHide =
+          Boolean(isContainerOpenFn()) &&
+          (forceHide || !grantedPerms.has('dbWrite') || !grantedPerms.has('dbRead'));
+        if (needHide) {
+          await withContainerHiddenForPermission(run);
+        } else {
+          await run();
+        }
+
+        lastPermStatus.supported = res.supported;
+        lastPermStatus.dbRead = res.dbRead;
+        lastPermStatus.dbWrite = res.dbWrite;
+        lastPermStatus.mainDom = res.mainDom;
+        lastPermStatus.replacer = res.replacer;
+        lastPermStatus.checked = true;
+        lastPermStatus.denied = res.denied.slice();
+
+        if (diagnostics) {
+          diagnostics.record(res.denied.length === 0 ? 'INFO' : 'WARN', {
+            code: 'PERMS_CHECK',
+            source: 'host',
+            message: `${purpose}: DB읽기=${res.dbRead ? 'OK' : 'NO'}, DB쓰기=${res.dbWrite ? 'OK' : 'NO'}, DOM=${res.mainDom ? 'OK' : 'NO'}, 훅=${res.replacer ? 'OK' : 'NO'}`
+          });
+        }
+        return res;
+      }
+
+      async function writeDatabase(dbPatch, { hostOverride = 'auto' } = {}) {
+        const perm = await ensureDbWritePermission('데이터베이스 저장', { hostOverride });
+        if (!perm.ok) {
+          return { ok: false, code: perm.code, message: perm.message };
+        }
+        const hostInfo = perm.hostInfo || (await detectHost(hostOverride));
+
+        const executeWrite = async () => {
+          if (hostInfo.capabilities.hasRequestPluginPermission) {
+            if (typeof api.setDatabase === 'function') {
+              await api.setDatabase(dbPatch);
+              return { ok: true, method: 'setDatabase', host: hostInfo.effectiveHost };
+            }
+            if (typeof api.setDatabaseLite === 'function') {
+              await api.setDatabaseLite(dbPatch);
+              return { ok: true, method: 'setDatabaseLite', host: hostInfo.effectiveHost };
+            }
+          } else if (hostInfo.effectiveHost === 'pocketrisu') {
+            if (typeof api.setDatabaseLite === 'function') {
+              await api.setDatabaseLite(dbPatch);
+              return { ok: true, method: 'setDatabaseLite', host: 'pocketrisu' };
+            }
+            if (typeof api.setDatabase === 'function') {
+              await api.setDatabase(dbPatch);
+              return { ok: true, method: 'setDatabase', host: 'pocketrisu' };
+            }
+          }
+          return {
+            ok: false,
+            code: 'DB_WRITE_UNAVAILABLE',
+            message: '현재 호스트에서 DB 쓰기 경로를 사용할 수 없습니다.'
+          };
+        };
+
+        try {
+          return await executeWrite();
+        } catch (err) {
+          const msg = String((err && err.message) || err || '');
+          if (msg.includes('dbWrite permission was just granted')) {
+            await getDatabase(['personas']).catch(() => null);
+            return executeWrite();
+          }
+          throw err;
+        }
       }
 
       /**
@@ -5690,6 +5961,12 @@
         if (!api) {
           return { ok: false, code: 'NO_HOST_API', message: '호스트 앱 연결을 찾을 수 없습니다.' };
         }
+        if (typeof api.requestPluginPermission === 'function' && !grantedPerms.has('dbWrite')) {
+          const perm = await ensureDbWritePermission('봇 로어북 저장');
+          if (!perm.ok) {
+            return { ok: false, code: perm.code, message: perm.message };
+          }
+        }
         const charObj = await getCharacter();
         if (!charObj || typeof charObj !== 'object') {
           return { ok: false, code: 'NO_CHARACTER', message: '현재 열려 있는 봇을 찾지 못했습니다. 채팅방에 들어간 상태에서 다시 시도해 주세요.' };
@@ -5831,6 +6108,12 @@
         getApi,
         detectHost,
         clearHostCache,
+        setContainerLifecycle,
+        resetPermissionCache,
+        getPermissionStatus,
+        withContainerHiddenForPermission,
+        ensureDbWritePermission,
+        requestAllPermissions,
         getDatabase,
         writeDatabase,
         getActivePersona,
@@ -13621,6 +13904,7 @@
       onConfigChanged = null,
       onRunAutoSelect = null,
       onOpenWizard = null,
+      onRequestPermissions = null,
       onOpenChange = null
     }) {
       let cachedDevices = [];
@@ -13881,6 +14165,21 @@
         const spSwitch = (id, checked, label) =>
           `<button type="button" class="rm-sp-switch ${checked ? 'on' : ''}" id="${id}" role="switch" aria-checked="${checked ? 'true' : 'false'}" aria-label="${escapeHtml(label)}"><span class="rm-sp-switch-track"><span class="rm-sp-switch-thumb"></span></span></button>`;
 
+        const permStatus =
+          typeof hostAdapter.getPermissionStatus === 'function'
+            ? hostAdapter.getPermissionStatus()
+            : null;
+        const formatPermSummary = (st) => {
+          if (!st || !st.checked) return '아직 확인 전 (버튼을 눌러 4종 권한을 한 번에 확인하세요)';
+          return [
+            `DB 읽기: ${st.dbRead ? '허용' : '미확인'}`,
+            `DB 쓰기: ${st.dbWrite ? '허용' : '미승인'}`,
+            `화면(DOM): ${st.mainDom ? '허용' : '미승인'}`,
+            `스크립트 훅: ${st.replacer ? '허용' : '미승인'}`
+          ].join(' · ');
+        };
+        const permSummaryText = formatPermSummary(permStatus);
+
         let activeBodyHtml = '';
         let catalogModalHtml = '';
         const logCount = diagnostics ? diagnostics.getEntries().length : 0;
@@ -13955,6 +14254,15 @@
                   <div class="rm-sp-row-ctrl">
                     <button type="button" class="rm-sp-outline-btn" id="rm-set-open-dashboard">개발자 페이지 ↗</button>
                     <button type="button" class="rm-sp-outline-btn" id="rm-set-copy-dashboard">주소 복사</button>
+                  </div>
+                </div>
+                <div class="rm-sp-row">
+                  <div class="rm-sp-row-text">
+                    <span class="rm-sp-row-title">앱 권한 확인 (4종)</span>
+                    <span class="rm-sp-row-desc">${escapeHtml(permSummaryText)}</span>
+                  </div>
+                  <div class="rm-sp-row-ctrl">
+                    <button type="button" class="rm-sp-outline-btn" id="rm-set-check-perms">권한 4종 확인</button>
                   </div>
                 </div>
               </section>
@@ -14414,6 +14722,15 @@
                     </select>
                   </div>
                 </div>
+                <div class="rm-sp-row">
+                  <div class="rm-sp-row-text">
+                    <span class="rm-sp-row-title">RisuAI · PocketRisu 필수 권한 4종</span>
+                    <span class="rm-sp-row-desc">${escapeHtml(permSummaryText)} · 팝업 표시를 위해 설정창이 잠시 닫혔다가 자동 복귀합니다.</span>
+                  </div>
+                  <div class="rm-sp-row-ctrl">
+                    <button type="button" class="rm-sp-outline-btn" id="rm-adv-check-perms">권한 4종 확인</button>
+                  </div>
+                </div>
                 <div class="rm-sp-inset">
                   <div class="rm-field">
                     <label for="rm-adv-client-id">Spotify 앱 ID (Client ID)</label>
@@ -14683,6 +15000,64 @@
                 : '자동 복사가 제한된 환경입니다. 주소 칸을 길게 눌러 직접 복사해 주세요.'
             );
           };
+        }
+
+        const runPermissionCheck = async (btn) => {
+          if (typeof onRequestPermissions !== 'function') return;
+          if (btn) btn.disabled = true;
+          try {
+            setBanner(
+              doc,
+              'ok',
+              '권한 4종(DB 읽기 · 화면 제어 · 스크립트 훅 · DB 쓰기)을 확인합니다. 팝업 표시를 위해 설정창이 잠시 닫혔다가 자동 복귀합니다...'
+            );
+            const res = await onRequestPermissions({ forceHide: true });
+            const summary = [
+              `DB 읽기: ${res.dbRead ? '허용' : '미확인'}`,
+              `DB 쓰기: ${res.dbWrite ? '허용' : '미승인'}`,
+              `화면(DOM): ${res.mainDom ? '허용' : '미승인'}`,
+              `스크립트 훅: ${res.replacer ? '허용' : '미승인'}`
+            ].join(' · ');
+            if (!res.supported && res.dbWrite) {
+              await render(
+                {
+                  type: 'ok',
+                  message: `현재 환경(PocketRisu)은 별도 권한 팝업 없이 바로 사용할 수 있습니다. (${summary})`
+                },
+                { useCachedCatalogOnly: true }
+              );
+            } else if (!res.denied || res.denied.length === 0) {
+              await render(
+                {
+                  type: 'ok',
+                  message: `필수 권한 4종을 모두 확인했습니다! (${summary})`
+                },
+                { useCachedCatalogOnly: true }
+              );
+            } else {
+              await render(
+                {
+                  type: 'warn',
+                  message: `일부 권한이 아직 허용되지 않았습니다 (${res.denied.join(', ')}). (${summary})`
+                },
+                { useCachedCatalogOnly: true }
+              );
+            }
+          } catch (err) {
+            setBanner(doc, 'error', formatErr(err, '권한 확인 중 오류가 발생했습니다.'));
+          } finally {
+            if (btn) btn.disabled = false;
+          }
+        };
+
+        const setCheckPermsBtn = byId('rm-set-check-perms');
+        if (setCheckPermsBtn) {
+          setCheckPermsBtn.onclick = () => runPermissionCheck(setCheckPermsBtn);
+        }
+
+        const advCheckPermsBtn = byId('rm-adv-check-perms');
+        if (advCheckPermsBtn) {
+          advCheckPermsBtn.onclick = () => runPermissionCheck(advCheckPermsBtn);
         }
 
         // ---------------- 제작자 스튜디오 탭 ----------------

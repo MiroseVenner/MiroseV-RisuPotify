@@ -122,7 +122,19 @@ async function bootstrap(options = {}) {
   let lastSettledTurnSig = '';
   const openingSeedDoneChats = new Set();
   let rootObserver = null;
+  let scriptHandlersRegistered = false;
   let unloaded = false;
+
+  async function ensureScriptHandlers() {
+    if (scriptHandlersRegistered) return true;
+    const [okDisplay, okInput, okOutput] = await Promise.all([
+      hostAdapter.addRisuScriptHandler('display', displayHandler),
+      hostAdapter.addRisuScriptHandler('input', inputHandler),
+      hostAdapter.addRisuScriptHandler('output', outputHandler)
+    ]);
+    scriptHandlersRegistered = Boolean(okDisplay || okInput || okOutput);
+    return scriptHandlersRegistered;
+  }
   const OUTPUT_SETTLE_MS = Number.isFinite(Number(options.outputSettleMs))
     ? Math.max(0, Number(options.outputSettleMs))
     : 1400;
@@ -1150,15 +1162,40 @@ async function bootstrap(options = {}) {
     onOpenWizard: async (step) => {
       await onboardingWizard.open(step || 1);
     },
+    onRequestPermissions: async ({ forceHide = true } = {}) => {
+      const currentCfg = await storage.getConfig();
+      return hostAdapter.requestAllPermissions('권한 4종 사전 확인', {
+        requireDbWrite: false,
+        forceHide,
+        registerHandlers: true,
+        registerScriptHandlers: ensureScriptHandlers,
+        hostOverride: currentCfg.hostOverride
+      });
+    },
     onOpenChange: (isOpen) => {
       if (!isOpen && !unloaded) menuBadge.scheduleSync();
     }
   });
 
+  if (typeof hostAdapter.setContainerLifecycle === 'function') {
+    hostAdapter.setContainerLifecycle({
+      isContainerOpen: isPluginModalOpen,
+      isUnloaded: () => unloaded
+    });
+  }
+
   const settingRegistered = await refreshMenuLabel();
-  await hostAdapter.addRisuScriptHandler('display', displayHandler);
-  await hostAdapter.addRisuScriptHandler('input', inputHandler);
-  await hostAdapter.addRisuScriptHandler('output', outputHandler);
+  const cfgInit = await storage.getConfig();
+  const initPerms =
+    typeof hostAdapter.requestAllPermissions === 'function'
+      ? await hostAdapter.requestAllPermissions('초기 설치 · 업데이트 권한 확인', {
+          requireDbWrite: false,
+          registerHandlers: true,
+          registerScriptHandlers: ensureScriptHandlers,
+          hostOverride: cfgInit.hostOverride
+        })
+      : null;
+  await ensureScriptHandlers();
   await hostAdapter.addRisuChatListener('input', async (ev) => {
     const txt = typeof ev === 'string' ? ev : ev && typeof ev.data === 'string' ? ev.data : '';
     scheduleOpeningSeed(txt);
@@ -1305,6 +1342,10 @@ async function bootstrap(options = {}) {
     await hostAdapter.removeRisuScriptHandler('display', displayHandler);
     await hostAdapter.removeRisuScriptHandler('input', inputHandler);
     await hostAdapter.removeRisuScriptHandler('output', outputHandler);
+    scriptHandlersRegistered = false;
+    if (typeof hostAdapter.resetPermissionCache === 'function') {
+      hostAdapter.resetPermissionCache();
+    }
     if (miniPlayer) await miniPlayer.destroy();
     await menuBadge.destroy();
     await hostAdapter.hideContainer();
@@ -1332,6 +1373,7 @@ async function bootstrap(options = {}) {
     ok: true,
     meta: PLUGIN_META,
     settingRegistered,
+    initPerms,
     autoCallbackCompleted,
     diagnostics,
     hostAdapter,

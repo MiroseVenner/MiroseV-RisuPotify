@@ -92,6 +92,40 @@ function createHostAdapter(explicitApi, options = {}) {
   const hostInfoCache = new Map();
   let personaDbCache = null; // { fetchedAt, data }
   const PERSONA_CACHE_TTL_MS = 30000;
+  const grantedPerms = new Set();
+  const lastPermStatus = {
+    supported: Boolean(api && typeof api.requestPluginPermission === 'function'),
+    dbRead: false,
+    dbWrite: false,
+    mainDom: false,
+    replacer: false,
+    checked: false,
+    denied: []
+  };
+  let isContainerOpenFn = () => false;
+  let isUnloadedFn = () => false;
+
+  function setContainerLifecycle({ isContainerOpen = null, isUnloaded = null } = {}) {
+    if (typeof isContainerOpen === 'function') isContainerOpenFn = isContainerOpen;
+    if (typeof isUnloaded === 'function') isUnloadedFn = isUnloaded;
+  }
+
+  function resetPermissionCache() {
+    grantedPerms.clear();
+    lastPermStatus.dbRead = false;
+    lastPermStatus.dbWrite = false;
+    lastPermStatus.mainDom = false;
+    lastPermStatus.replacer = false;
+    lastPermStatus.checked = false;
+    lastPermStatus.denied = [];
+  }
+
+  function getPermissionStatus() {
+    return {
+      ...lastPermStatus,
+      denied: lastPermStatus.denied.slice()
+    };
+  }
 
   function clearHostCache() {
     cachedRuntimeInfo = undefined;
@@ -307,7 +341,31 @@ function createHostAdapter(explicitApi, options = {}) {
     return null;
   }
 
-  async function writeDatabase(dbPatch, { hostOverride = 'auto' } = {}) {
+  async function withContainerHiddenForPermission(fn) {
+    const shouldToggle =
+      Boolean(isContainerOpenFn()) &&
+      Boolean(api && typeof api.hideContainer === 'function' && typeof api.showContainer === 'function');
+    if (shouldToggle) {
+      try {
+        await api.hideContainer();
+      } catch (_err) {
+        // ignore
+      }
+    }
+    try {
+      return await fn();
+    } finally {
+      if (shouldToggle && Boolean(isContainerOpenFn()) && !Boolean(isUnloadedFn())) {
+        try {
+          await api.showContainer('fullscreen');
+        } catch (_err) {
+          // ignore
+        }
+      }
+    }
+  }
+
+  async function ensureDbWritePermission(purpose = '데이터베이스 저장', { forceHide = false, hostOverride = 'auto' } = {}) {
     if (!api) {
       return { ok: false, code: 'NO_HOST_API', message: 'RisuAI/PocketRisu API를 찾을 수 없습니다.' };
     }
@@ -330,54 +388,225 @@ function createHostAdapter(explicitApi, options = {}) {
       };
     }
 
-    // requestPluginPermission이 존재하는 호스트(공식 RisuAI 포함)는 반드시 권한 승인 필요
+    // requestPluginPermission이 존재하는 호스트(공식 RisuAI 포함)는 반드시 권한 승인 필요 (거부 시 setDatabaseLite 우회 금지)
     if (hostInfo.capabilities.hasRequestPluginPermission) {
+      const needHide = Boolean(isContainerOpenFn()) && (forceHide || !grantedPerms.has('dbWrite'));
       let granted = false;
       try {
-        granted = Boolean(await api.requestPluginPermission('dbWrite'));
+        granted = Boolean(
+          needHide
+            ? await withContainerHiddenForPermission(() => api.requestPluginPermission('dbWrite'))
+            : await api.requestPluginPermission('dbWrite')
+        );
       } catch (_err) {
         granted = false;
       }
       if (!granted) {
-        // 절대 setDatabaseLite()로 우회하지 않음!
+        grantedPerms.delete('dbWrite');
+        lastPermStatus.dbWrite = false;
         return {
           ok: false,
           code: 'DB_WRITE_DENIED',
-          message: '호스트에서 dbWrite 권한이 거부되었습니다. 설정 변경을 취소합니다.'
+          message: `${purpose} 중단: 호스트에서 dbWrite 권한이 거부되었습니다. 다른 경로로 우회하지 않고 취소합니다.`
         };
       }
-      if (typeof api.setDatabase === 'function') {
-        await api.setDatabase(dbPatch);
-        return { ok: true, method: 'setDatabase', host: hostInfo.effectiveHost };
-      }
-      if (typeof api.setDatabaseLite === 'function') {
-        await api.setDatabaseLite(dbPatch);
-        return { ok: true, method: 'setDatabaseLite', host: hostInfo.effectiveHost };
-      }
-      return {
-        ok: false,
-        code: 'DB_WRITE_UNAVAILABLE',
-        message: '호스트의 DB 쓰기 API를 사용할 수 없습니다.'
-      };
+      grantedPerms.add('dbWrite');
+      lastPermStatus.dbWrite = true;
+      return { ok: true, method: 'requestPluginPermission', host: hostInfo.effectiveHost, hostInfo };
     }
 
-    // PocketRisu 경로 (requestPluginPermission 미보유 + 사용자가 명시 선택 또는 PocketRisu 확인됨)
+    // PocketRisu 경로 (requestPluginPermission 미보유 + PocketRisu 확인/명시 선택)
     if (hostInfo.effectiveHost === 'pocketrisu') {
-      if (typeof api.setDatabaseLite === 'function') {
-        await api.setDatabaseLite(dbPatch);
-        return { ok: true, method: 'setDatabaseLite', host: 'pocketrisu' };
-      }
-      if (typeof api.setDatabase === 'function') {
-        await api.setDatabase(dbPatch);
-        return { ok: true, method: 'setDatabase', host: 'pocketrisu' };
+      if (typeof api.setDatabaseLite === 'function' || typeof api.setDatabase === 'function') {
+        lastPermStatus.dbWrite = true;
+        return { ok: true, method: 'pocketrisu', host: 'pocketrisu', hostInfo };
       }
     }
 
     return {
       ok: false,
       code: 'DB_WRITE_UNAVAILABLE',
-      message: '현재 호스트에서 DB 쓰기 경로를 사용할 수 없습니다.'
+      message: `${purpose} 중단: 현재 호스트에서 DB 쓰기 권한 API를 사용할 수 없습니다.`
     };
+  }
+
+  /**
+   * 장미서재(BriarStudy) · 창냄(ChangNaem) 검증 패턴:
+   * 설치·업데이트(초기 로드) 및 수동 [권한 4종 확인] 시 필요한 RisuAI v3 권한 4종을 한 번에 획득합니다.
+   * 1) DB 읽기 (경량 페르소나 키 4종 조회)
+   * 2) 화면(DOM) 제어 (getRootDocument)
+   * 3) 채팅 스크립트 훅 (display/input/output 멱등 등록)
+   * 4) DB 쓰기 (requestPluginPermission('dbWrite') — 거부 시 절대 우회 금지)
+   */
+  async function requestAllPermissions(
+    purpose = '권한 4종 확인',
+    {
+      requireDbWrite = false,
+      forceHide = false,
+      registerHandlers = true,
+      registerScriptHandlers = null,
+      hostOverride = 'auto'
+    } = {}
+  ) {
+    const res = {
+      supported: Boolean(api && typeof api.requestPluginPermission === 'function'),
+      dbRead: false,
+      dbWrite: false,
+      mainDom: false,
+      replacer: false,
+      checked: true,
+      denied: []
+    };
+
+    const run = async () => {
+      // 1. DB 읽기 (경량 키 조회 + 페르소나 캐시 워밍)
+      if (api && typeof api.getDatabase === 'function') {
+        try {
+          const db = await getDatabase(['personas', 'selectedPersona', 'username', 'personaPrompt']);
+          if (db && typeof db === 'object') {
+            personaDbCache = { fetchedAt: Date.now(), data: db };
+            res.dbRead = true;
+            grantedPerms.add('dbRead');
+          }
+        } catch (_err) {
+          // ignore
+        }
+      }
+      if (!res.dbRead) res.denied.push('DB 읽기');
+
+      // 2. 화면(DOM) 제어
+      if (api && typeof api.getRootDocument === 'function') {
+        try {
+          const doc = await getRootDocument();
+          if (doc) {
+            res.mainDom = true;
+            grantedPerms.add('mainDom');
+          }
+        } catch (_err) {
+          // ignore
+        }
+      }
+      if (!res.mainDom) res.denied.push('화면(DOM) 제어');
+
+      // 3. 채팅 스크립트 훅
+      if (registerHandlers && typeof registerScriptHandlers === 'function') {
+        try {
+          res.replacer = Boolean(await registerScriptHandlers());
+          if (res.replacer) grantedPerms.add('replacer');
+        } catch (_err) {
+          res.replacer = false;
+        }
+      } else {
+        res.replacer = grantedPerms.has('replacer');
+      }
+      if (!res.replacer) res.denied.push('채팅 스크립트 훅');
+
+      // 4. DB 쓰기
+      if (api && typeof api.requestPluginPermission === 'function') {
+        let ok = false;
+        try {
+          ok = Boolean(await api.requestPluginPermission('dbWrite'));
+        } catch (_err) {
+          ok = false;
+        }
+        if (ok) {
+          grantedPerms.add('dbWrite');
+          res.dbWrite = true;
+        } else {
+          grantedPerms.delete('dbWrite');
+          res.dbWrite = false;
+          res.denied.push('DB 쓰기');
+          if (requireDbWrite) {
+            throw new Error(`${purpose} 중단: 데이터베이스 쓰기(dbWrite) 권한이 거부되었습니다.`);
+          }
+        }
+      } else {
+        const hostInfo = await detectHost(hostOverride);
+        if (
+          hostInfo.effectiveHost === 'pocketrisu' &&
+          (typeof api.setDatabaseLite === 'function' || typeof api.setDatabase === 'function')
+        ) {
+          res.dbWrite = true;
+        } else {
+          res.denied.push('DB 쓰기');
+          if (requireDbWrite) {
+            throw new Error(`${purpose} 중단: requestPluginPermission("dbWrite") API를 사용할 수 없습니다.`);
+          }
+        }
+      }
+    };
+
+    const needHide =
+      Boolean(isContainerOpenFn()) &&
+      (forceHide || !grantedPerms.has('dbWrite') || !grantedPerms.has('dbRead'));
+    if (needHide) {
+      await withContainerHiddenForPermission(run);
+    } else {
+      await run();
+    }
+
+    lastPermStatus.supported = res.supported;
+    lastPermStatus.dbRead = res.dbRead;
+    lastPermStatus.dbWrite = res.dbWrite;
+    lastPermStatus.mainDom = res.mainDom;
+    lastPermStatus.replacer = res.replacer;
+    lastPermStatus.checked = true;
+    lastPermStatus.denied = res.denied.slice();
+
+    if (diagnostics) {
+      diagnostics.record(res.denied.length === 0 ? 'INFO' : 'WARN', {
+        code: 'PERMS_CHECK',
+        source: 'host',
+        message: `${purpose}: DB읽기=${res.dbRead ? 'OK' : 'NO'}, DB쓰기=${res.dbWrite ? 'OK' : 'NO'}, DOM=${res.mainDom ? 'OK' : 'NO'}, 훅=${res.replacer ? 'OK' : 'NO'}`
+      });
+    }
+    return res;
+  }
+
+  async function writeDatabase(dbPatch, { hostOverride = 'auto' } = {}) {
+    const perm = await ensureDbWritePermission('데이터베이스 저장', { hostOverride });
+    if (!perm.ok) {
+      return { ok: false, code: perm.code, message: perm.message };
+    }
+    const hostInfo = perm.hostInfo || (await detectHost(hostOverride));
+
+    const executeWrite = async () => {
+      if (hostInfo.capabilities.hasRequestPluginPermission) {
+        if (typeof api.setDatabase === 'function') {
+          await api.setDatabase(dbPatch);
+          return { ok: true, method: 'setDatabase', host: hostInfo.effectiveHost };
+        }
+        if (typeof api.setDatabaseLite === 'function') {
+          await api.setDatabaseLite(dbPatch);
+          return { ok: true, method: 'setDatabaseLite', host: hostInfo.effectiveHost };
+        }
+      } else if (hostInfo.effectiveHost === 'pocketrisu') {
+        if (typeof api.setDatabaseLite === 'function') {
+          await api.setDatabaseLite(dbPatch);
+          return { ok: true, method: 'setDatabaseLite', host: 'pocketrisu' };
+        }
+        if (typeof api.setDatabase === 'function') {
+          await api.setDatabase(dbPatch);
+          return { ok: true, method: 'setDatabase', host: 'pocketrisu' };
+        }
+      }
+      return {
+        ok: false,
+        code: 'DB_WRITE_UNAVAILABLE',
+        message: '현재 호스트에서 DB 쓰기 경로를 사용할 수 없습니다.'
+      };
+    };
+
+    try {
+      return await executeWrite();
+    } catch (err) {
+      const msg = String((err && err.message) || err || '');
+      if (msg.includes('dbWrite permission was just granted')) {
+        await getDatabase(['personas']).catch(() => null);
+        return executeWrite();
+      }
+      throw err;
+    }
   }
 
   /**
@@ -638,6 +867,12 @@ function createHostAdapter(explicitApi, options = {}) {
     if (!api) {
       return { ok: false, code: 'NO_HOST_API', message: '호스트 앱 연결을 찾을 수 없습니다.' };
     }
+    if (typeof api.requestPluginPermission === 'function' && !grantedPerms.has('dbWrite')) {
+      const perm = await ensureDbWritePermission('봇 로어북 저장');
+      if (!perm.ok) {
+        return { ok: false, code: perm.code, message: perm.message };
+      }
+    }
     const charObj = await getCharacter();
     if (!charObj || typeof charObj !== 'object') {
       return { ok: false, code: 'NO_CHARACTER', message: '현재 열려 있는 봇을 찾지 못했습니다. 채팅방에 들어간 상태에서 다시 시도해 주세요.' };
@@ -779,6 +1014,12 @@ function createHostAdapter(explicitApi, options = {}) {
     getApi,
     detectHost,
     clearHostCache,
+    setContainerLifecycle,
+    resetPermissionCache,
+    getPermissionStatus,
+    withContainerHiddenForPermission,
+    ensureDbWritePermission,
+    requestAllPermissions,
     getDatabase,
     writeDatabase,
     getActivePersona,

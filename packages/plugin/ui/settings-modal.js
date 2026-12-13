@@ -116,6 +116,7 @@ function createSettingsModal({
   onConfigChanged = null,
   onRunAutoSelect = null,
   onOpenWizard = null,
+  onRequestPermissions = null,
   onOpenChange = null
 }) {
   let cachedDevices = [];
@@ -376,6 +377,21 @@ function createSettingsModal({
     const spSwitch = (id, checked, label) =>
       `<button type="button" class="rm-sp-switch ${checked ? 'on' : ''}" id="${id}" role="switch" aria-checked="${checked ? 'true' : 'false'}" aria-label="${escapeHtml(label)}"><span class="rm-sp-switch-track"><span class="rm-sp-switch-thumb"></span></span></button>`;
 
+    const permStatus =
+      typeof hostAdapter.getPermissionStatus === 'function'
+        ? hostAdapter.getPermissionStatus()
+        : null;
+    const formatPermSummary = (st) => {
+      if (!st || !st.checked) return '아직 확인 전 (버튼을 눌러 4종 권한을 한 번에 확인하세요)';
+      return [
+        `DB 읽기: ${st.dbRead ? '허용' : '미확인'}`,
+        `DB 쓰기: ${st.dbWrite ? '허용' : '미승인'}`,
+        `화면(DOM): ${st.mainDom ? '허용' : '미승인'}`,
+        `스크립트 훅: ${st.replacer ? '허용' : '미승인'}`
+      ].join(' · ');
+    };
+    const permSummaryText = formatPermSummary(permStatus);
+
     let activeBodyHtml = '';
     let catalogModalHtml = '';
     const logCount = diagnostics ? diagnostics.getEntries().length : 0;
@@ -450,6 +466,15 @@ function createSettingsModal({
               <div class="rm-sp-row-ctrl">
                 <button type="button" class="rm-sp-outline-btn" id="rm-set-open-dashboard">개발자 페이지 ↗</button>
                 <button type="button" class="rm-sp-outline-btn" id="rm-set-copy-dashboard">주소 복사</button>
+              </div>
+            </div>
+            <div class="rm-sp-row">
+              <div class="rm-sp-row-text">
+                <span class="rm-sp-row-title">앱 권한 확인 (4종)</span>
+                <span class="rm-sp-row-desc">${escapeHtml(permSummaryText)}</span>
+              </div>
+              <div class="rm-sp-row-ctrl">
+                <button type="button" class="rm-sp-outline-btn" id="rm-set-check-perms">권한 4종 확인</button>
               </div>
             </div>
           </section>
@@ -909,6 +934,15 @@ function createSettingsModal({
                 </select>
               </div>
             </div>
+            <div class="rm-sp-row">
+              <div class="rm-sp-row-text">
+                <span class="rm-sp-row-title">RisuAI · PocketRisu 필수 권한 4종</span>
+                <span class="rm-sp-row-desc">${escapeHtml(permSummaryText)} · 팝업 표시를 위해 설정창이 잠시 닫혔다가 자동 복귀합니다.</span>
+              </div>
+              <div class="rm-sp-row-ctrl">
+                <button type="button" class="rm-sp-outline-btn" id="rm-adv-check-perms">권한 4종 확인</button>
+              </div>
+            </div>
             <div class="rm-sp-inset">
               <div class="rm-field">
                 <label for="rm-adv-client-id">Spotify 앱 ID (Client ID)</label>
@@ -1178,6 +1212,64 @@ function createSettingsModal({
             : '자동 복사가 제한된 환경입니다. 주소 칸을 길게 눌러 직접 복사해 주세요.'
         );
       };
+    }
+
+    const runPermissionCheck = async (btn) => {
+      if (typeof onRequestPermissions !== 'function') return;
+      if (btn) btn.disabled = true;
+      try {
+        setBanner(
+          doc,
+          'ok',
+          '권한 4종(DB 읽기 · 화면 제어 · 스크립트 훅 · DB 쓰기)을 확인합니다. 팝업 표시를 위해 설정창이 잠시 닫혔다가 자동 복귀합니다...'
+        );
+        const res = await onRequestPermissions({ forceHide: true });
+        const summary = [
+          `DB 읽기: ${res.dbRead ? '허용' : '미확인'}`,
+          `DB 쓰기: ${res.dbWrite ? '허용' : '미승인'}`,
+          `화면(DOM): ${res.mainDom ? '허용' : '미승인'}`,
+          `스크립트 훅: ${res.replacer ? '허용' : '미승인'}`
+        ].join(' · ');
+        if (!res.supported && res.dbWrite) {
+          await render(
+            {
+              type: 'ok',
+              message: `현재 환경(PocketRisu)은 별도 권한 팝업 없이 바로 사용할 수 있습니다. (${summary})`
+            },
+            { useCachedCatalogOnly: true }
+          );
+        } else if (!res.denied || res.denied.length === 0) {
+          await render(
+            {
+              type: 'ok',
+              message: `필수 권한 4종을 모두 확인했습니다! (${summary})`
+            },
+            { useCachedCatalogOnly: true }
+          );
+        } else {
+          await render(
+            {
+              type: 'warn',
+              message: `일부 권한이 아직 허용되지 않았습니다 (${res.denied.join(', ')}). (${summary})`
+            },
+            { useCachedCatalogOnly: true }
+          );
+        }
+      } catch (err) {
+        setBanner(doc, 'error', formatErr(err, '권한 확인 중 오류가 발생했습니다.'));
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    const setCheckPermsBtn = byId('rm-set-check-perms');
+    if (setCheckPermsBtn) {
+      setCheckPermsBtn.onclick = () => runPermissionCheck(setCheckPermsBtn);
+    }
+
+    const advCheckPermsBtn = byId('rm-adv-check-perms');
+    if (advCheckPermsBtn) {
+      advCheckPermsBtn.onclick = () => runPermissionCheck(advCheckPermsBtn);
     }
 
     // ---------------- 제작자 스튜디오 탭 ----------------
