@@ -5,9 +5,19 @@
  * 공식 지원 호스트: RisuAI (kwaroran/RisuAI), PocketRisu (PocketRisu/PocketRisu) 전용
  */
 
-const PLUGIN_VERSION = '0.3.0';
+const PLUGIN_VERSION = '0.3.1';
 
 const RELEASE_CHANGELOG = Object.freeze([
+  Object.freeze({
+    version: '0.3.1',
+    tag: '알파',
+    title: 'v0.3.1 알파 — 설정 메뉴 배지 중복·세로 줄바꿈 수정',
+    items: Object.freeze([
+      '형제 플러그인 잔존 배지 자동 정리: 장미서재·창냄 등 다른 플러그인과 함께 쓸 때 호스트 설정 메뉴 버튼 DOM 재사용으로 [설치됨]·[작동 중] 같은 외부 배지가 RisuPotify 버튼에 겹쳐 남는 현상을 자동 정리.',
+      '좁은 사이드바 텍스트 세로 꺾임 방지: RisuPotify 메뉴 버튼에 줄바꿈 방지(white-space: nowrap · word-break: keep-all) 및 유연한 배지 줄넘김(flex-wrap: wrap) 보호와 18px 아이콘 정렬을 적용해 글자가 한 글자씩 세로로 꺾이지 않도록 개선.',
+      '고아 배지 회수 및 깔끔한 언로드: 다른 플러그인 버튼에 남겨진 RisuPotify 배지를 자동 회수하고, 플러그인 해제 시 버튼 레이아웃 스타일을 원복.'
+    ])
+  }),
   Object.freeze({
     version: '0.3.0',
     tag: '알파',

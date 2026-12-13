@@ -4,7 +4,7 @@
 
 # RisuPotify — 봇 제작자 배경음악 제작·배포 가이드
 
-> **대상 버전:** `v0.3.0 (알파)` by **MiroseV** (알파 테스트 버전 · Spotify Premium 필수 · 로어북 저장 이름: `RisuPotify.Music.List`)  
+> **대상 버전:** `v0.3.1 (알파)` by **MiroseV** (알파 테스트 버전 · Spotify Premium 필수 · 로어북 저장 이름: `RisuPotify.Music.List`)  
 > **공식 지원 호스트:** **공식 RisuAI** 및 **PocketRisu** 전용 *(해적 리스 등 그 외 비공식 RisuAI 포크는 지원하지 않습니다.)*  
 > **공식 GitHub:** https://github.com/MiroseVenner/MiroseV-RisuPotify · **제작자:** https://github.com/MiroseVenner/ · **라이선스:** `GNU AGPL-3.0`
 
@@ -23,7 +23,7 @@
 | 구분 | 플러그인 내장 `제작자 스튜디오` 탭 | 오프라인 HTML `플레이리스트 제작기` |
 | :--- | :--- | :--- |
 | **추천 상황** | 1~25곡 빠른 제작 · AI 추천 및 자동 태그 · 현재 봇 즉시 테스트 | 수십~수백 곡 대량 편집 · 다중 선택 일괄 태그 |
-| **열기 방법** | 미니 플레이어 제작자 스튜디오 버튼 또는 설정 → **RisuPotify** → `제작자 스튜디오` 탭 | `RisuPotify_플레이리스트_제작기_v0.3.0.html` 브라우저로 열기 |
+| **열기 방법** | 미니 플레이어 제작자 스튜디오 버튼 또는 설정 → **RisuPotify** → `제작자 스튜디오` 탭 | `RisuPotify_플레이리스트_제작기_v0.3.1.html` 브라우저로 열기 |
 | **핵심 기능** | 봇 설명 자동 읽기 + **AI 배경음악 추천 & Spotify 실시간 매칭·미리듣기** · **`RisuPotify.Music.List` 봇 로어북 직접 저장** · Spotify 직접 검색 · 본인 플리 가져오기 · AI 자동 태그 (고급 설정에서 내장 메인/보조 또는 외부 AI 모델 지정 가능) | 본인 Spotify 연결 · **Spotify 곡 실시간 검색 · AI 추천 프롬프트 복사/외부 AI 호출 + 전곡 자동 매칭** · 여러 줄 일괄 추가 · 다중 선택 일괄 태그 · 검색/필터/정렬 · 중복 정리 |
 | **호환성** | 두 도구 모두 동일한 `[리스포티파이|...]` 간편 문법 규격을 100% 무손실로 주고받습니다. |
 

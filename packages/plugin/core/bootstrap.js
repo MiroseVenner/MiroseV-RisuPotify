@@ -957,7 +957,7 @@ async function bootstrap(options = {}) {
     const activeTheme = resolveActiveTheme(cfg);
     const label = PLUGIN_META.displayName;
     const statusKey = conn.connected ? 'connected' : 'needed';
-    const iconHtml = tagMenuIconHtml(buildThemedLogoSvg(activeTheme, 20));
+    const iconHtml = tagMenuIconHtml(buildThemedLogoSvg(activeTheme, 18));
     const menuSig = `${label}::${activeTheme.id}`;
     let registered = Boolean(lastMenuLabel);
     if (menuSig !== lastMenuLabel) {
