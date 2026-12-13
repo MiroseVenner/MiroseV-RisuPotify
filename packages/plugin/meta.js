@@ -5,7 +5,34 @@
  * 공식 지원 호스트: RisuAI (kwaroran/RisuAI), PocketRisu (PocketRisu/PocketRisu) 전용
  */
 
-const PLUGIN_VERSION = '0.2.0';
+const PLUGIN_VERSION = '0.3.0';
+
+const RELEASE_CHANGELOG = Object.freeze([
+  Object.freeze({
+    version: '0.3.0',
+    tag: '알파',
+    title: 'v0.3.0 알파 — 변경 사항 팝업 · 초기 권한 4종 · 자동 업데이트',
+    items: Object.freeze([
+      '변경 사항·사용 설명서 팝업: 새 버전 설치·업데이트 후 설정창 최초 진입 시 자동 안내(확인 후 동일 버전 재표시 안 함) 및 상단 [변경 사항 · 설명서] 버튼 상시 열람.',
+      '초기 권한 4종 일괄 획득: 설치·업데이트 직후 DB 읽기·화면(DOM) 제어·채팅 스크립트 훅·DB 쓰기 권한을 한 번에 점검·요청.',
+      'MiroseV 통합 브랜드 & 네이티브 자동 업데이트: dist/risupotify.js 고정 경로와 500바이트 헤더 규격으로 RisuAI / PocketRisu 자동 업데이트 지원.',
+      '라이선스 단일화: GNU AGPL-3.0 단독 적용.',
+      '알파 테스트 주의: 초기 알파 버전으로 일부 환경에서 불안정하거나 오류가 발생할 수 있으며, 문제가 생기면 [진단 로그] 탭에서 비밀키가 제외된 로그를 복사해 제보해 주세요.'
+    ])
+  }),
+  Object.freeze({
+    version: '0.2.0',
+    tag: '누적 요약',
+    title: 'v0.2.0 — 간편 로어북 단일화 · Zero-Lag 2트랙 UI · 오토 DJ',
+    items: Object.freeze([
+      '설정 메뉴 1줄 알약 배지(연결됨 / 초기 설정) 및 Zero-Lag 2트랙 UI(고르기 vs 확정하기 완전 분리).',
+      '[리스포티파이|...] 1줄 1곡 간편 로어북 문법 단일화(메인 프롬프트 토큰 0 소모) 및 첫 메시지별 고정 BGM · 오프닝 2곡 자동 예약.',
+      '페르소나별 전용 BGM(로어북 태그 · RisuPotify.Persona.List · 공용 저장) 및 봇 로어북 부재 시 내 Spotify 라이브러리 자동 오토 DJ 폴백.',
+      '끊김 없는 다음 곡(대기열) 예약 전환, OpenRouter Jev(1순위)·내장 보조(2순위)·외부 8종 AI 모델 지원.',
+      '4종 화면 테마(스포티파이·장미서재·백합정원·블랙앤화이트) 및 자유 위치 이동 초경량 플로팅 미니 플레이어.'
+    ])
+  })
+]);
 
 const BRAND_META = Object.freeze({
   brand: 'MiroseV',
@@ -128,6 +155,7 @@ const UI_THEME = Object.freeze({
 module.exports = {
   BRAND_META,
   PLUGIN_META,
+  RELEASE_CHANGELOG,
   LOREBOOK_META,
   SPOTIFY_MARK_PATH,
   MENU_ICON_HTML,

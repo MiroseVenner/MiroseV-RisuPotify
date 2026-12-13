@@ -1289,7 +1289,9 @@ async function bootstrap(options = {}) {
   const doc = getDocument();
   const onKeyDown = async (ev) => {
     if (ev && String(ev.key || '').toLowerCase() === 'escape') {
-      if (settingsModal && typeof settingsModal.isOpen === 'function' && settingsModal.isOpen()) {
+      if (settingsModal && typeof settingsModal.isChangelogOpen === 'function' && settingsModal.isChangelogOpen()) {
+        await settingsModal.closeChangelog();
+      } else if (settingsModal && typeof settingsModal.isOpen === 'function' && settingsModal.isOpen()) {
         await settingsModal.close();
       } else if (onboardingWizard && typeof onboardingWizard.isOpen === 'function' && onboardingWizard.isOpen()) {
         await onboardingWizard.close();

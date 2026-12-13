@@ -30,6 +30,7 @@ const DEFAULT_LLM_PROVIDERS = Object.freeze({
 const DEFAULT_CONFIG = Object.freeze({
   schemaVersion: 2,
   onboardingCompleted: false,
+  lastSeenChangelogVersion: '',
   hostOverride: 'auto',
   themeMode: 'spotify', // 'spotify' (스포티파이) | 'briar' (장미서재) | 'lily' (백합정원) | 'bw' (블랙앤화이트)
   selectionMode: 'aux',
@@ -257,6 +258,7 @@ function normalizeConfig(raw) {
   return {
     schemaVersion: 2,
     onboardingCompleted: Boolean(src.onboardingCompleted),
+    lastSeenChangelogVersion: normalizeString(src.lastSeenChangelogVersion, ''),
     hostOverride,
     themeMode,
     selectionMode,

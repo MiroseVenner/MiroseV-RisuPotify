@@ -1,6 +1,6 @@
 'use strict';
 
-const { BRAND_META, PLUGIN_META, SPOTIFY_CONSTANTS } = require('../meta.js');
+const { BRAND_META, PLUGIN_META, RELEASE_CHANGELOG, SPOTIFY_CONSTANTS } = require('../meta.js');
 const {
   BRAND_LOGO_DATA_URI,
   BRAND_BANNER_DATA_URI,
@@ -127,6 +127,7 @@ function createSettingsModal({
   let activeTab = 'general'; // 'general' | 'advanced' | 'creator' | 'logs'
   let editingProvider = 'openrouter_jev'; // 고급 설정 최상단 외부 모델 편집 대상 (1순위 추천 Jev 우선 표시)
   let catalogModalOpen = false;
+  let changelogModalOpen = false;
   let toastHideTimer = null;
   let modalOpen = false;
   let baseConfig = null;
@@ -264,8 +265,81 @@ function createSettingsModal({
     await render({ type: 'ok', message: '미적용 변경 사항을 되돌렸습니다.' }, { useCachedCatalogOnly: true });
   }
 
+  function buildChangelogModalHtml() {
+    const sectionsHtml = (Array.isArray(RELEASE_CHANGELOG) ? RELEASE_CHANGELOG : [])
+      .map((entry) => {
+        const itemsHtml = (Array.isArray(entry.items) ? entry.items : [])
+          .map((item) => `<li>${escapeHtml(item)}</li>`)
+          .join('');
+        return `<div style="margin-bottom:8px;"><strong>${escapeHtml(entry.title || `v${entry.version}`)}</strong><ul style="margin:6px 0 0;padding-left:18px;">${itemsHtml}</ul></div>`;
+      })
+      .join('');
+    const sampleSyntax = [
+      '[리스포티파이|내 봇 이름]',
+      '# 첫 메시지 #1 고정 오프닝 BGM',
+      '- Rainy Afternoon - Acoustic Trio | spotify:track:0VjIjW4GlUZAMYd2vXMi3b | 첫메시지=1 | 분위기=일상, 카페 | 설명=평온한 일상 대화',
+      '# 페르소나 전용 · 전투 장면',
+      '- Crimson Waltz - Composer | https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT | 페르소나=기사 레온 | 인물=엘리나 | 분위기=긴장, 전투 | 우선=3'
+    ].join('\n');
+
+    return `<div class="rm-submodal-backdrop" id="rm-changelog-modal" ${changelogModalOpen ? '' : 'hidden'}>
+      <div class="rm-submodal" role="dialog" aria-modal="true" aria-labelledby="rm-changelog-title" tabindex="-1">
+        <header class="rm-submodal-head">
+          <div>
+            <h3 id="rm-changelog-title">RisuPotify v${escapeHtml(PLUGIN_META.version)} 알파 · 변경 사항 및 사용 설명서</h3>
+            <div class="rm-hint">v0.2.0 → v${escapeHtml(PLUGIN_META.version)} 누적 요약 · by ${escapeHtml(BRAND_META.brand)}</div>
+          </div>
+          <button type="button" class="rm-sp-outline-btn" id="rm-changelog-close-top">닫기 ✕</button>
+        </header>
+        <div class="rm-submodal-body">
+          <div class="rm-notice-warn">
+            <strong>알파 테스트 및 이용 조건 안내:</strong> 현재 <strong>v${escapeHtml(PLUGIN_META.version)} 알파</strong> 버전으로 일부 환경에서 불안정하거나 오류가 발생할 수 있습니다. Spotify Connect 원격 재생 제어는 Spotify 정책상 <strong>Spotify Premium 계정</strong>이 필요하며, 공식 <strong>RisuAI</strong>와 <strong>PocketRisu</strong>만 지원합니다.
+          </div>
+          <div class="rm-guide">${sectionsHtml}</div>
+          <div class="rm-field">
+            <label>빠른 로어북 문법 예시 (항상 활성화 OFF · 키: __risupotify_music_list__)</label>
+            <pre class="rm-log-box">${escapeHtml(sampleSyntax)}</pre>
+          </div>
+          <p class="rm-hint">Spotify 연결·오토 DJ·화면 테마는 ‘일반 설정’ 탭, AI 선곡 모델(1순위 Jev · 2순위 내장 보조)은 ‘고급 설정’ 탭, 로어북 편집은 ‘제작자 스튜디오’ 탭, 문제 제보는 ‘진단 로그’ 탭에서 확인할 수 있습니다.</p>
+        </div>
+        <footer class="rm-submodal-foot">
+          <span class="rm-hint">이 버전에서는 다시 자동으로 뜨지 않습니다.</span>
+          <button type="button" class="rm-btn primary" id="rm-changelog-confirm">확인했습니다 ✓</button>
+        </footer>
+      </div>
+    </div>`;
+  }
+
+  function openChangelog() {
+    changelogModalOpen = true;
+    const doc = getDocument();
+    const el = doc && typeof doc.getElementById === 'function' ? doc.getElementById('rm-changelog-modal') : null;
+    if (el) el.hidden = false;
+  }
+
+  async function closeChangelog() {
+    changelogModalOpen = false;
+    const doc = getDocument();
+    const el = doc && typeof doc.getElementById === 'function' ? doc.getElementById('rm-changelog-modal') : null;
+    if (el) el.hidden = true;
+    try {
+      if (!baseConfig || baseConfig.lastSeenChangelogVersion !== PLUGIN_META.version) {
+        const saved = await storage.setConfig({ lastSeenChangelogVersion: PLUGIN_META.version });
+        baseConfig = saved;
+        if (draftConfig) {
+          draftConfig = { ...draftConfig, lastSeenChangelogVersion: saved.lastSeenChangelogVersion };
+        }
+      }
+    } catch (_err) {
+      // ignore changelog seen save error
+    }
+  }
+
   async function close() {
     const doc = getDocument();
+    changelogModalOpen = false;
+    const clEl = doc && typeof doc.getElementById === 'function' ? doc.getElementById('rm-changelog-modal') : null;
+    if (clEl) clEl.hidden = true;
     try {
       await commitPendingDraft(doc, { silent: true });
     } catch (_err) {
@@ -285,6 +359,9 @@ function createSettingsModal({
     const savedCfg = await storage.getConfig();
     baseConfig = savedCfg;
     draftConfig = { ...savedCfg };
+    changelogModalOpen = Boolean(
+      savedCfg.lastSeenChangelogVersion !== PLUGIN_META.version && !(opts && opts.suppressChangelog)
+    );
 
     // 트랙 A: 블로킹 getCharacter() 없이 캐시 스냅샷으로 0ms 즉시 오픈
     await render(initialBanner, { useCachedCatalogOnly: true });
@@ -1016,6 +1093,8 @@ function createSettingsModal({
       if (contentEl) contentEl.innerHTML = activeBodyHtml;
       const submodalSlot = doc.getElementById('rm-submodal-slot');
       if (submodalSlot) submodalSlot.innerHTML = catalogModalHtml;
+      const clEl = doc.getElementById('rm-changelog-modal');
+      if (clEl) clEl.hidden = !changelogModalOpen;
     } else {
       const shellHtml = `
       <div class="rm-sp-page" id="rm-settings-root" data-rm-view="settings" data-rm-tab="${activeTab}" data-rm-theme="${escapeHtml(activeTheme.id)}">
@@ -1031,7 +1110,10 @@ function createSettingsModal({
                 </div>
               </div>
             </div>
-            <button type="button" class="rm-sp-outline-btn" id="rm-set-close">닫기 ✕</button>
+            <div class="rm-row">
+              <button type="button" class="rm-sp-outline-btn" id="rm-open-changelog">변경 사항 · 설명서</button>
+              <button type="button" class="rm-sp-outline-btn" id="rm-set-close">닫기 ✕</button>
+            </div>
           </header>
 
           <nav class="rm-sp-tabs" aria-label="설정 탭">
@@ -1076,6 +1158,7 @@ function createSettingsModal({
           </footer>
         </div>
         <div id="rm-submodal-slot">${catalogModalHtml}</div>
+        ${buildChangelogModalHtml()}
         <div id="rm-pending-bar" class="rm-pending-bar" role="region" aria-label="변경 대기 설정">
           <span id="rm-pending-summary" class="rm-pending-summary"></span>
           <div class="rm-pending-actions">
@@ -1106,6 +1189,22 @@ function createSettingsModal({
     const notifyConfig = async () => {
       if (typeof onConfigChanged === 'function') await onConfigChanged();
     };
+
+    const openChangelogBtn = byId('rm-open-changelog');
+    if (openChangelogBtn) openChangelogBtn.onclick = () => openChangelog();
+
+    const changelogCloseTop = byId('rm-changelog-close-top');
+    if (changelogCloseTop) changelogCloseTop.onclick = () => closeChangelog();
+
+    const changelogConfirmBtn = byId('rm-changelog-confirm');
+    if (changelogConfirmBtn) changelogConfirmBtn.onclick = () => closeChangelog();
+
+    const changelogBackdrop = byId('rm-changelog-modal');
+    if (changelogBackdrop) {
+      changelogBackdrop.onclick = (ev) => {
+        if (ev && ev.target === changelogBackdrop) closeChangelog();
+      };
+    }
 
     const closeBtn = byId('rm-set-close');
     if (closeBtn) closeBtn.onclick = () => close();
@@ -2006,7 +2105,10 @@ function createSettingsModal({
     open,
     close,
     render,
-    isOpen: () => modalOpen
+    isOpen: () => modalOpen,
+    isChangelogOpen: () => changelogModalOpen,
+    openChangelog,
+    closeChangelog
   };
 }
 

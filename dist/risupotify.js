@@ -1,14 +1,14 @@
 //@name risupotify
-//@display-name RisuPotify v0.2.0 by MiroseV
+//@display-name RisuPotify v0.3.0 by MiroseV
 //@api 3.0
-//@version 0.2.0
+//@version 0.3.0
 //@update-url https://raw.githubusercontent.com/MiroseVenner/MiroseV-RisuPotify/main/dist/risupotify.js
 //@link https://github.com/MiroseVenner/MiroseV-RisuPotify MiroseV GitHub
 //@link https://github.com/MiroseVenner/ MiroseV
 //@description 공식 RisuAI · PocketRisu 전용 Spotify 연동 AI 배경음악 플러그인 (비공식 포크 미지원)
 
 /*
- * RisuPotify v0.2.0 by MiroseV
+ * RisuPotify v0.3.0 by MiroseV
  * Author: MiroseV
  * License: GNU AGPL-3.0 (https://www.gnu.org/licenses/agpl-3.0.html)
  * GitHub: https://github.com/MiroseVenner/MiroseV-RisuPotify
@@ -2869,7 +2869,9 @@
       const doc = getDocument();
       const onKeyDown = async (ev) => {
         if (ev && String(ev.key || '').toLowerCase() === 'escape') {
-          if (settingsModal && typeof settingsModal.isOpen === 'function' && settingsModal.isOpen()) {
+          if (settingsModal && typeof settingsModal.isChangelogOpen === 'function' && settingsModal.isChangelogOpen()) {
+            await settingsModal.closeChangelog();
+          } else if (settingsModal && typeof settingsModal.isOpen === 'function' && settingsModal.isOpen()) {
             await settingsModal.close();
           } else if (onboardingWizard && typeof onboardingWizard.isOpen === 'function' && onboardingWizard.isOpen()) {
             await onboardingWizard.close();
@@ -4631,6 +4633,7 @@
     const DEFAULT_CONFIG = Object.freeze({
       schemaVersion: 2,
       onboardingCompleted: false,
+      lastSeenChangelogVersion: '',
       hostOverride: 'auto',
       themeMode: 'spotify', // 'spotify' (스포티파이) | 'briar' (장미서재) | 'lily' (백합정원) | 'bw' (블랙앤화이트)
       selectionMode: 'aux',
@@ -4858,6 +4861,7 @@
       return {
         schemaVersion: 2,
         onboardingCompleted: Boolean(src.onboardingCompleted),
+        lastSeenChangelogVersion: normalizeString(src.lastSeenChangelogVersion, ''),
         hostOverride,
         themeMode,
         selectionMode,
@@ -8888,7 +8892,34 @@
      * 공식 지원 호스트: RisuAI (kwaroran/RisuAI), PocketRisu (PocketRisu/PocketRisu) 전용
      */
 
-    const PLUGIN_VERSION = '0.2.0';
+    const PLUGIN_VERSION = '0.3.0';
+
+    const RELEASE_CHANGELOG = Object.freeze([
+      Object.freeze({
+        version: '0.3.0',
+        tag: '알파',
+        title: 'v0.3.0 알파 — 변경 사항 팝업 · 초기 권한 4종 · 자동 업데이트',
+        items: Object.freeze([
+          '변경 사항·사용 설명서 팝업: 새 버전 설치·업데이트 후 설정창 최초 진입 시 자동 안내(확인 후 동일 버전 재표시 안 함) 및 상단 [변경 사항 · 설명서] 버튼 상시 열람.',
+          '초기 권한 4종 일괄 획득: 설치·업데이트 직후 DB 읽기·화면(DOM) 제어·채팅 스크립트 훅·DB 쓰기 권한을 한 번에 점검·요청.',
+          'MiroseV 통합 브랜드 & 네이티브 자동 업데이트: dist/risupotify.js 고정 경로와 500바이트 헤더 규격으로 RisuAI / PocketRisu 자동 업데이트 지원.',
+          '라이선스 단일화: GNU AGPL-3.0 단독 적용.',
+          '알파 테스트 주의: 초기 알파 버전으로 일부 환경에서 불안정하거나 오류가 발생할 수 있으며, 문제가 생기면 [진단 로그] 탭에서 비밀키가 제외된 로그를 복사해 제보해 주세요.'
+        ])
+      }),
+      Object.freeze({
+        version: '0.2.0',
+        tag: '누적 요약',
+        title: 'v0.2.0 — 간편 로어북 단일화 · Zero-Lag 2트랙 UI · 오토 DJ',
+        items: Object.freeze([
+          '설정 메뉴 1줄 알약 배지(연결됨 / 초기 설정) 및 Zero-Lag 2트랙 UI(고르기 vs 확정하기 완전 분리).',
+          '[리스포티파이|...] 1줄 1곡 간편 로어북 문법 단일화(메인 프롬프트 토큰 0 소모) 및 첫 메시지별 고정 BGM · 오프닝 2곡 자동 예약.',
+          '페르소나별 전용 BGM(로어북 태그 · RisuPotify.Persona.List · 공용 저장) 및 봇 로어북 부재 시 내 Spotify 라이브러리 자동 오토 DJ 폴백.',
+          '끊김 없는 다음 곡(대기열) 예약 전환, OpenRouter Jev(1순위)·내장 보조(2순위)·외부 8종 AI 모델 지원.',
+          '4종 화면 테마(스포티파이·장미서재·백합정원·블랙앤화이트) 및 자유 위치 이동 초경량 플로팅 미니 플레이어.'
+        ])
+      })
+    ]);
 
     const BRAND_META = Object.freeze({
       brand: 'MiroseV',
@@ -9011,6 +9042,7 @@
     module.exports = {
       BRAND_META,
       PLUGIN_META,
+      RELEASE_CHANGELOG,
       LOREBOOK_META,
       SPOTIFY_MARK_PATH,
       MENU_ICON_HTML,
@@ -11311,10 +11343,12 @@
       '.rm-compact-meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}' +
       '.rm-compact-title{font-size:13.5px;font-weight:700;color:var(--rm-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
       '.rm-submodal-backdrop{position:fixed;inset:0;z-index:9990;background:var(--rm-overlay);display:flex;align-items:center;justify-content:center;padding:12px}' +
+      '.rm-submodal-backdrop[hidden]{display:none}' +
       '.rm-submodal{width:min(760px,100%);max-height:88vh;background:var(--rm-surface);border:1px solid var(--rm-border);border-radius:16px;display:flex;flex-direction:column;overflow:hidden}' +
       '.rm-submodal-head{padding:12px 14px;border-bottom:1px solid var(--rm-border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--rm-surface-alt)}' +
       '.rm-submodal-head h3{margin:0;font-size:15px;line-height:1.3}' +
       '.rm-submodal-body{padding:12px 14px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;flex:1}' +
+      '.rm-submodal-foot{padding:12px 14px;border-top:1px solid var(--rm-border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--rm-surface-alt)}' +
       '.rm-floating-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:9999;width:min(560px,calc(100vw - 24px));padding:11px 14px;border-radius:12px;font-size:13px;line-height:1.45;display:none;overflow-wrap:break-word}' +
       '.rm-floating-toast.show{display:block}' +
       '.rm-floating-toast.ok{background:var(--rm-ok-bg);border:1px solid var(--rm-ok-border);color:var(--rm-ok-text)}' +
@@ -13788,7 +13822,7 @@
   __modules["ui/settings-modal.js"] = function (require, module, exports) {
     'use strict';
 
-    const { BRAND_META, PLUGIN_META, SPOTIFY_CONSTANTS } = require('../meta.js');
+    const { BRAND_META, PLUGIN_META, RELEASE_CHANGELOG, SPOTIFY_CONSTANTS } = require('../meta.js');
     const {
       BRAND_LOGO_DATA_URI,
       BRAND_BANNER_DATA_URI,
@@ -13915,6 +13949,7 @@
       let activeTab = 'general'; // 'general' | 'advanced' | 'creator' | 'logs'
       let editingProvider = 'openrouter_jev'; // 고급 설정 최상단 외부 모델 편집 대상 (1순위 추천 Jev 우선 표시)
       let catalogModalOpen = false;
+      let changelogModalOpen = false;
       let toastHideTimer = null;
       let modalOpen = false;
       let baseConfig = null;
@@ -14052,8 +14087,81 @@
         await render({ type: 'ok', message: '미적용 변경 사항을 되돌렸습니다.' }, { useCachedCatalogOnly: true });
       }
 
+      function buildChangelogModalHtml() {
+        const sectionsHtml = (Array.isArray(RELEASE_CHANGELOG) ? RELEASE_CHANGELOG : [])
+          .map((entry) => {
+            const itemsHtml = (Array.isArray(entry.items) ? entry.items : [])
+              .map((item) => `<li>${escapeHtml(item)}</li>`)
+              .join('');
+            return `<div style="margin-bottom:8px;"><strong>${escapeHtml(entry.title || `v${entry.version}`)}</strong><ul style="margin:6px 0 0;padding-left:18px;">${itemsHtml}</ul></div>`;
+          })
+          .join('');
+        const sampleSyntax = [
+          '[리스포티파이|내 봇 이름]',
+          '# 첫 메시지 #1 고정 오프닝 BGM',
+          '- Rainy Afternoon - Acoustic Trio | spotify:track:0VjIjW4GlUZAMYd2vXMi3b | 첫메시지=1 | 분위기=일상, 카페 | 설명=평온한 일상 대화',
+          '# 페르소나 전용 · 전투 장면',
+          '- Crimson Waltz - Composer | https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT | 페르소나=기사 레온 | 인물=엘리나 | 분위기=긴장, 전투 | 우선=3'
+        ].join('\n');
+
+        return `<div class="rm-submodal-backdrop" id="rm-changelog-modal" ${changelogModalOpen ? '' : 'hidden'}>
+          <div class="rm-submodal" role="dialog" aria-modal="true" aria-labelledby="rm-changelog-title" tabindex="-1">
+            <header class="rm-submodal-head">
+              <div>
+                <h3 id="rm-changelog-title">RisuPotify v${escapeHtml(PLUGIN_META.version)} 알파 · 변경 사항 및 사용 설명서</h3>
+                <div class="rm-hint">v0.2.0 → v${escapeHtml(PLUGIN_META.version)} 누적 요약 · by ${escapeHtml(BRAND_META.brand)}</div>
+              </div>
+              <button type="button" class="rm-sp-outline-btn" id="rm-changelog-close-top">닫기 ✕</button>
+            </header>
+            <div class="rm-submodal-body">
+              <div class="rm-notice-warn">
+                <strong>알파 테스트 및 이용 조건 안내:</strong> 현재 <strong>v${escapeHtml(PLUGIN_META.version)} 알파</strong> 버전으로 일부 환경에서 불안정하거나 오류가 발생할 수 있습니다. Spotify Connect 원격 재생 제어는 Spotify 정책상 <strong>Spotify Premium 계정</strong>이 필요하며, 공식 <strong>RisuAI</strong>와 <strong>PocketRisu</strong>만 지원합니다.
+              </div>
+              <div class="rm-guide">${sectionsHtml}</div>
+              <div class="rm-field">
+                <label>빠른 로어북 문법 예시 (항상 활성화 OFF · 키: __risupotify_music_list__)</label>
+                <pre class="rm-log-box">${escapeHtml(sampleSyntax)}</pre>
+              </div>
+              <p class="rm-hint">Spotify 연결·오토 DJ·화면 테마는 ‘일반 설정’ 탭, AI 선곡 모델(1순위 Jev · 2순위 내장 보조)은 ‘고급 설정’ 탭, 로어북 편집은 ‘제작자 스튜디오’ 탭, 문제 제보는 ‘진단 로그’ 탭에서 확인할 수 있습니다.</p>
+            </div>
+            <footer class="rm-submodal-foot">
+              <span class="rm-hint">이 버전에서는 다시 자동으로 뜨지 않습니다.</span>
+              <button type="button" class="rm-btn primary" id="rm-changelog-confirm">확인했습니다 ✓</button>
+            </footer>
+          </div>
+        </div>`;
+      }
+
+      function openChangelog() {
+        changelogModalOpen = true;
+        const doc = getDocument();
+        const el = doc && typeof doc.getElementById === 'function' ? doc.getElementById('rm-changelog-modal') : null;
+        if (el) el.hidden = false;
+      }
+
+      async function closeChangelog() {
+        changelogModalOpen = false;
+        const doc = getDocument();
+        const el = doc && typeof doc.getElementById === 'function' ? doc.getElementById('rm-changelog-modal') : null;
+        if (el) el.hidden = true;
+        try {
+          if (!baseConfig || baseConfig.lastSeenChangelogVersion !== PLUGIN_META.version) {
+            const saved = await storage.setConfig({ lastSeenChangelogVersion: PLUGIN_META.version });
+            baseConfig = saved;
+            if (draftConfig) {
+              draftConfig = { ...draftConfig, lastSeenChangelogVersion: saved.lastSeenChangelogVersion };
+            }
+          }
+        } catch (_err) {
+          // ignore changelog seen save error
+        }
+      }
+
       async function close() {
         const doc = getDocument();
+        changelogModalOpen = false;
+        const clEl = doc && typeof doc.getElementById === 'function' ? doc.getElementById('rm-changelog-modal') : null;
+        if (clEl) clEl.hidden = true;
         try {
           await commitPendingDraft(doc, { silent: true });
         } catch (_err) {
@@ -14073,6 +14181,9 @@
         const savedCfg = await storage.getConfig();
         baseConfig = savedCfg;
         draftConfig = { ...savedCfg };
+        changelogModalOpen = Boolean(
+          savedCfg.lastSeenChangelogVersion !== PLUGIN_META.version && !(opts && opts.suppressChangelog)
+        );
 
         // 트랙 A: 블로킹 getCharacter() 없이 캐시 스냅샷으로 0ms 즉시 오픈
         await render(initialBanner, { useCachedCatalogOnly: true });
@@ -14804,6 +14915,8 @@
           if (contentEl) contentEl.innerHTML = activeBodyHtml;
           const submodalSlot = doc.getElementById('rm-submodal-slot');
           if (submodalSlot) submodalSlot.innerHTML = catalogModalHtml;
+          const clEl = doc.getElementById('rm-changelog-modal');
+          if (clEl) clEl.hidden = !changelogModalOpen;
         } else {
           const shellHtml = `
           <div class="rm-sp-page" id="rm-settings-root" data-rm-view="settings" data-rm-tab="${activeTab}" data-rm-theme="${escapeHtml(activeTheme.id)}">
@@ -14819,7 +14932,10 @@
                     </div>
                   </div>
                 </div>
-                <button type="button" class="rm-sp-outline-btn" id="rm-set-close">닫기 ✕</button>
+                <div class="rm-row">
+                  <button type="button" class="rm-sp-outline-btn" id="rm-open-changelog">변경 사항 · 설명서</button>
+                  <button type="button" class="rm-sp-outline-btn" id="rm-set-close">닫기 ✕</button>
+                </div>
               </header>
 
               <nav class="rm-sp-tabs" aria-label="설정 탭">
@@ -14864,6 +14980,7 @@
               </footer>
             </div>
             <div id="rm-submodal-slot">${catalogModalHtml}</div>
+            ${buildChangelogModalHtml()}
             <div id="rm-pending-bar" class="rm-pending-bar" role="region" aria-label="변경 대기 설정">
               <span id="rm-pending-summary" class="rm-pending-summary"></span>
               <div class="rm-pending-actions">
@@ -14894,6 +15011,22 @@
         const notifyConfig = async () => {
           if (typeof onConfigChanged === 'function') await onConfigChanged();
         };
+
+        const openChangelogBtn = byId('rm-open-changelog');
+        if (openChangelogBtn) openChangelogBtn.onclick = () => openChangelog();
+
+        const changelogCloseTop = byId('rm-changelog-close-top');
+        if (changelogCloseTop) changelogCloseTop.onclick = () => closeChangelog();
+
+        const changelogConfirmBtn = byId('rm-changelog-confirm');
+        if (changelogConfirmBtn) changelogConfirmBtn.onclick = () => closeChangelog();
+
+        const changelogBackdrop = byId('rm-changelog-modal');
+        if (changelogBackdrop) {
+          changelogBackdrop.onclick = (ev) => {
+            if (ev && ev.target === changelogBackdrop) closeChangelog();
+          };
+        }
 
         const closeBtn = byId('rm-set-close');
         if (closeBtn) closeBtn.onclick = () => close();
@@ -15794,7 +15927,10 @@
         open,
         close,
         render,
-        isOpen: () => modalOpen
+        isOpen: () => modalOpen,
+        isChangelogOpen: () => changelogModalOpen,
+        openChangelog,
+        closeChangelog
       };
     }
 
