@@ -383,7 +383,7 @@ async function generateOstRecommendations({
     providerId: provider,
     messages,
     temperature: 0.55,
-    maxTokens: 1800,
+    maxTokens: 4096,
     config,
     auth,
     hostAdapter

@@ -30,6 +30,10 @@ function parseRetryAfterSec(headerValue) {
   return SPOTIFY_CONSTANTS.MIN_RATE_LIMIT_SEC;
 }
 
+function sleepMs(ms) {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
 function extractSpotifyErrorMessage(json) {
   if (!json || typeof json !== 'object') return '';
   if (json.error && typeof json.error === 'object') {
@@ -468,18 +472,31 @@ class SpotifyConnectAdapter extends PlaybackAdapter {
   }
 
   /**
-   * 본인 플레이리스트에서 최대 maxItems곡(기본 100곡)을 페이지네이션으로 불러오기 (오토 DJ용)
+   * 본인 플레이리스트에서 최대 maxItems곡(기본 500곡)을 50곡 단위 시간차 페이지네이션으로 불러오기
    */
-  async getPlaylistItemsAll(playlistId, maxItems = 100) {
-    const cap = Math.min(200, Math.max(1, Math.round(Number(maxItems) || 100)));
+  async getPlaylistItemsAll(playlistId, maxItems = 500, options = {}) {
+    const cap = Math.min(500, Math.max(1, Math.round(Number(maxItems) || 500)));
+    const delayMs =
+      options && Number.isFinite(Number(options.delayMs)) ? Math.max(0, Number(options.delayMs)) : 200;
+    const onProgress = options && typeof options.onProgress === 'function' ? options.onProgress : null;
     const all = [];
     let offset = 0;
+    let page = 0;
     while (all.length < cap) {
       const pageLimit = Math.min(50, cap - all.length);
       const batch = await this.getPlaylistItems(playlistId, pageLimit, offset);
+      page += 1;
       all.push(...batch);
-      if (batch.length < pageLimit) break;
+      if (onProgress) {
+        try {
+          onProgress({ loaded: Math.min(all.length, cap), page, maxItems: cap });
+        } catch (_err) {
+          // ignore progress callback errors
+        }
+      }
+      if (batch.length < pageLimit || all.length >= cap) break;
       offset += pageLimit;
+      await sleepMs(delayMs);
     }
     return all.slice(0, cap);
   }
@@ -487,10 +504,14 @@ class SpotifyConnectAdapter extends PlaybackAdapter {
   /**
    * 2026 Spotify 정책 준수: 본인 '좋아요 표시한 곡' 조회 (GET /v1/me/tracks, user-library-read 스코프 필요)
    */
-  async getLikedTracks(maxItems = 100) {
-    const cap = Math.min(200, Math.max(1, Math.round(Number(maxItems) || 100)));
+  async getLikedTracks(maxItems = 500, options = {}) {
+    const cap = Math.min(500, Math.max(1, Math.round(Number(maxItems) || 500)));
+    const delayMs =
+      options && Number.isFinite(Number(options.delayMs)) ? Math.max(0, Number(options.delayMs)) : 200;
+    const onProgress = options && typeof options.onProgress === 'function' ? options.onProgress : null;
     const all = [];
     let offset = 0;
+    let page = 0;
     while (all.length < cap) {
       const pageLimit = Math.min(50, cap - all.length);
       let data;
@@ -509,6 +530,7 @@ class SpotifyConnectAdapter extends PlaybackAdapter {
         throw err;
       }
       const items = data && Array.isArray(data.items) ? data.items : [];
+      page += 1;
       for (const entry of items) {
         const track = (entry && (entry.item || entry.track)) || null;
         if (!track || !track.uri || !String(track.uri).startsWith('spotify:track:')) continue;
@@ -522,8 +544,16 @@ class SpotifyConnectAdapter extends PlaybackAdapter {
           artist: artists
         });
       }
-      if (items.length < pageLimit) break;
+      if (onProgress) {
+        try {
+          onProgress({ loaded: Math.min(all.length, cap), page, maxItems: cap });
+        } catch (_err) {
+          // ignore progress callback errors
+        }
+      }
+      if (items.length < pageLimit || all.length >= cap) break;
       offset += pageLimit;
+      await sleepMs(delayMs);
     }
     return all.slice(0, cap);
   }
@@ -565,67 +595,6 @@ class SpotifyConnectAdapter extends PlaybackAdapter {
       });
     }
     return results;
-  }
-
-  /**
-   * 본인 플레이리스트에서 최대 maxItems곡(기본 100곡)을 페이지네이션으로 불러오기 (오토 DJ용)
-   */
-  async getPlaylistItemsAll(playlistId, maxItems = 100) {
-    const cap = Math.min(200, Math.max(1, Math.round(Number(maxItems) || 100)));
-    const all = [];
-    let offset = 0;
-    while (all.length < cap) {
-      const pageLimit = Math.min(50, cap - all.length);
-      const batch = await this.getPlaylistItems(playlistId, pageLimit, offset);
-      all.push(...batch);
-      if (batch.length < pageLimit) break;
-      offset += pageLimit;
-    }
-    return all.slice(0, cap);
-  }
-
-  /**
-   * 2026 Spotify 정책 준수: 본인 '좋아요 표시한 곡' 조회 (GET /v1/me/tracks, user-library-read 스코프 필요)
-   */
-  async getLikedTracks(maxItems = 100) {
-    const cap = Math.min(200, Math.max(1, Math.round(Number(maxItems) || 100)));
-    const all = [];
-    let offset = 0;
-    while (all.length < cap) {
-      const pageLimit = Math.min(50, cap - all.length);
-      let data;
-      try {
-        data = await this._apiRequest('GET', '/me/tracks', {
-          query: { limit: pageLimit, offset }
-        });
-      } catch (err) {
-        if (err && err.code === 'FORBIDDEN') {
-          throw new PlaybackError(
-            'FORBIDDEN',
-            '좋아요 표시한 곡을 읽으려면 [간편 연결 → 다시 로그인]으로 권한을 갱신하거나, 아래에서 내 플레이리스트를 선택해 주세요.',
-            { status: 403, recoverable: false }
-          );
-        }
-        throw err;
-      }
-      const items = data && Array.isArray(data.items) ? data.items : [];
-      for (const entry of items) {
-        const track = (entry && (entry.item || entry.track)) || null;
-        if (!track || !track.uri || !String(track.uri).startsWith('spotify:track:')) continue;
-        const artists = Array.isArray(track.artists)
-          ? track.artists.map((a) => (a && a.name ? a.name : '')).filter(Boolean).join(', ')
-          : '';
-        all.push({
-          id: track.id || '',
-          uri: track.uri,
-          title: track.name || track.uri,
-          artist: artists
-        });
-      }
-      if (items.length < pageLimit) break;
-      offset += pageLimit;
-    }
-    return all.slice(0, cap);
   }
 }
 

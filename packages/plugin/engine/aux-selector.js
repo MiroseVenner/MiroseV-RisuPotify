@@ -7,7 +7,9 @@ const {
   stripThinkingBlocks,
   callOpenRouterJevDecision,
   callLlmByProvider,
-  getProviderLabel
+  getProviderLabel,
+  getTrackSelectionCap,
+  selectTopTracksLocally
 } = require('./llm-client.js');
 
 /**
@@ -93,7 +95,8 @@ function buildAuxMessages({
   recentTrackIds = [],
   catalogTracks = [],
   activePersona = null,
-  config = {}
+  config = {},
+  maxTracks = 500
 }) {
   const priorityRule =
     config.priorityMode === 'character-first'
@@ -155,6 +158,13 @@ function buildAuxMessages({
     return `[${idx + 1}:${role}] ${data}`;
   });
 
+  const stateText = [currentLine, personaLine, trimmedRecent.join('\n')].filter(Boolean).join('\n');
+  const safeMaxTracks = Math.max(1, Math.round(Number(maxTracks) || 500));
+  const selectedTracks =
+    Array.isArray(catalogTracks) && catalogTracks.length > safeMaxTracks
+      ? selectTopTracksLocally(catalogTracks, stateText, currentTrack, recentTrackIds, safeMaxTracks)
+      : catalogTracks;
+
   const usr = [
     currentLine,
     personaLine,
@@ -163,7 +173,7 @@ function buildAuxMessages({
       : '',
     '',
     '[CATALOG]',
-    formatCatalogForPrompt(catalogTracks),
+    formatCatalogForPrompt(selectedTracks, safeMaxTracks),
     '',
     '[RECENT CHAT]',
     trimmedRecent.join('\n\n')
@@ -219,15 +229,6 @@ function createAuxSelector({ hostAdapter, storage, diagnostics = null }) {
     try {
       const config = await storage.getConfig();
       const auth = await storage.getAuth();
-      const messages = buildAuxMessages({
-        recentMessages,
-        currentTrack,
-        recentTrackIds,
-        catalogTracks,
-        activePersona,
-        config
-      });
-
       const provider =
         config.autoSelectModel &&
         config.autoSelectModel !== 'main' &&
@@ -249,11 +250,21 @@ function createAuxSelector({ hostAdapter, storage, diagnostics = null }) {
         });
         parsed = { ok: true, decision: jevRes.decision };
       } else {
+        const selectionCap = getTrackSelectionCap(provider);
+        const messages = buildAuxMessages({
+          recentMessages,
+          currentTrack,
+          recentTrackIds,
+          catalogTracks,
+          activePersona,
+          config,
+          maxTracks: selectionCap
+        });
         const rawText = await callLlmByProvider({
           providerId: provider,
           messages,
           temperature: 0.2,
-          maxTokens: 220,
+          maxTokens: 2048,
           config,
           auth,
           hostAdapter

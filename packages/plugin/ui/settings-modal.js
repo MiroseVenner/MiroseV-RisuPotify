@@ -133,6 +133,8 @@ function createSettingsModal({
   let baseConfig = null;
   let draftConfig = null;
   let lastRenderedCatalog = null;
+  let autoDjTaggingRunning = false;
+  let autoDjTagAbortRequested = false;
 
   const creatorTab = createCreatorTab({
     hostAdapter,
@@ -337,6 +339,9 @@ function createSettingsModal({
 
   async function close() {
     const doc = getDocument();
+    if (autoDjTaggingRunning) {
+      autoDjTagAbortRequested = true;
+    }
     changelogModalOpen = false;
     const clEl = doc && typeof doc.getElementById === 'function' ? doc.getElementById('rm-changelog-modal') : null;
     if (clEl) clEl.hidden = true;
@@ -605,12 +610,18 @@ function createSettingsModal({
             <div class="rm-sp-inset">
               <div class="rm-sp-row-text">
                 <span class="rm-sp-row-title" id="rm-set-autodj-summary">${autoDjStatus.configured ? `${escapeHtml(autoDjStatus.sourceName)} · 총 ${autoDjStatus.total}곡 (AI 분위기 태그 ${autoDjStatus.taggedCount}/${autoDjStatus.total}곡)` : '기본 오토 DJ 미설정'}</span>
-                <span class="rm-sp-row-desc">최초 1회만 [AI 분위기 태깅]을 돌려 캐시해 두면, 이후 대화에서는 Jev(1순위 추천)도 내 노래의 분위기를 정확히 읽고 초고속 선곡합니다.</span>
+                <span class="rm-sp-row-desc">최대 500곡을 50곡씩 시간차로 불러옵니다. 최초 1회 [AI 분위기 태깅]을 돌려 캐시해 두면(외부 AI 100곡 · 내장 모델 50곡 단위 연속 처리), 이후 대화에서는 Jev(최대 250곡 무손실 · 초과 시 균형 필터)와 보조 모델(최대 500곡)이 내 노래 분위기를 정확히 읽고 선곡합니다.</span>
               </div>
               <div class="rm-row">
                 <button type="button" class="rm-sp-outline-btn" id="rm-set-autodj-load-pl">내 플레이리스트에서 선택</button>
                 <button type="button" class="rm-sp-outline-btn" id="rm-set-autodj-load-liked">좋아요 표시한 곡 불러오기</button>
-                ${autoDjStatus.configured ? `<button type="button" class="rm-btn primary" id="rm-set-autodj-tag-run">✨ AI 1회 분위기 태깅${autoDjStatus.untaggedCount > 0 ? ` (${autoDjStatus.untaggedCount}곡)` : ' (완료)'}</button>` : ''}
+                ${
+                  autoDjStatus.configured
+                    ? autoDjTaggingRunning
+                      ? '<button type="button" class="rm-btn danger" id="rm-set-autodj-tag-stop">⏹ 태깅 중단</button>'
+                      : `<button type="button" class="rm-btn primary" id="rm-set-autodj-tag-run">✨ AI 1회 분위기 태깅${autoDjStatus.untaggedCount > 0 ? ` (${autoDjStatus.untaggedCount}곡)` : ' (완료)'}</button>`
+                    : ''
+                }
                 ${autoDjStatus.configured ? '<button type="button" class="rm-sp-outline-btn danger" id="rm-set-autodj-clear">지정 해제</button>' : ''}
               </div>
               ${autoDjPlaylistsHtml}
@@ -867,7 +878,7 @@ function createSettingsModal({
 
               ${editingProvider === 'openrouter_jev' ? `
                 <div class="rm-guide" id="rm-adv-jev-note">
-                  <strong>★ Jev는 '대화 중 자동 선곡' 전용 모델입니다.</strong> OpenRouter Decisions API로 최대 255곡(초과 시 자동 분할)을 초고속·초저가로 판정하며, 상위 적합 곡을 다음 곡으로 자동 예약합니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델(내장 보조/메인·OpenAI·Gemini 등)을 선택해 주세요. (OpenRouter 일반 모델과 API 키가 자동 공유됩니다.)
+                  <strong>★ Jev는 '대화 중 자동 선곡' 전용 모델입니다.</strong> OpenRouter Decisions API로 최대 250곡을 무손실 1회 판정(251~500곡은 다중 캐릭터·페르소나 50곡 균형 필터 적용)하며, 보조·외부 생성 모델(Gemini 3.8 Flash · 4 Hydrogen 등)은 최대 500곡까지 전수 전달됩니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (OpenRouter 일반 모델과 API 키가 자동 공유됩니다.)
                 </div>
               ` : ''}
 
@@ -1770,10 +1781,15 @@ function createSettingsModal({
         try {
           const id = btn.getAttribute('data-rm-autodj-pl-id') || '';
           const name = btn.getAttribute('data-rm-autodj-pl-name') || id;
-          setBanner(doc, 'ok', `"${name}" 곡 목록을 불러오는 중...`);
+          setBanner(doc, 'ok', `"${name}" 곡 목록을 50곡씩 불러오는 중...`);
           const items =
             typeof spotifyConnect.getPlaylistItemsAll === 'function'
-              ? await spotifyConnect.getPlaylistItemsAll(id, 100)
+              ? await spotifyConnect.getPlaylistItemsAll(id, 500, {
+                  delayMs: 200,
+                  onProgress: (p) => {
+                    setBanner(doc, 'ok', `"${name}" 곡 목록 불러오는 중... (${p.loaded}곡 / 최대 ${p.maxItems}곡)`);
+                  }
+                })
               : await spotifyConnect.getPlaylistItems(id, 50);
           const saved = await catalogResolver.saveGlobalAutoDj({
             sourceType: 'playlist',
@@ -1799,8 +1815,13 @@ function createSettingsModal({
       autoDjLoadLikedBtn.onclick = async () => {
         if (!catalogResolver) return;
         try {
-          setBanner(doc, 'ok', '내 Spotify 좋아요 표시한 곡을 불러오는 중...');
-          const items = await spotifyConnect.getLikedTracks(100);
+          setBanner(doc, 'ok', '내 Spotify 좋아요 표시한 곡을 50곡씩 불러오는 중...');
+          const items = await spotifyConnect.getLikedTracks(500, {
+            delayMs: 200,
+            onProgress: (p) => {
+              setBanner(doc, 'ok', `좋아요 표시한 곡 불러오는 중... (${p.loaded}곡 / 최대 ${p.maxItems}곡)`);
+            }
+          });
           if (!items.length) {
             setBanner(doc, 'warn', '불러올 좋아요 표시한 곡이 없습니다.');
             return;
@@ -1824,28 +1845,61 @@ function createSettingsModal({
       };
     }
 
+    const autoDjTagStopBtn = byId('rm-set-autodj-tag-stop');
+    if (autoDjTagStopBtn) {
+      autoDjTagStopBtn.onclick = () => {
+        autoDjTagAbortRequested = true;
+        setBanner(doc, 'warn', '현재 진행 중인 배치 저장 후 태깅을 중단합니다...');
+      };
+    }
+
     const autoDjTagRunBtn = byId('rm-set-autodj-tag-run');
     if (autoDjTagRunBtn) {
       autoDjTagRunBtn.onclick = async () => {
-        if (!catalogResolver) return;
+        if (!catalogResolver || autoDjTaggingRunning) return;
+        autoDjTaggingRunning = true;
+        autoDjTagAbortRequested = false;
         try {
-          setBanner(doc, 'ok', '미분류 곡의 분위기와 어울리는 장면을 AI가 1회 분석·캐시하는 중입니다...');
+          await render({
+            type: 'ok',
+            message: '미분류 곡의 분위기와 어울리는 장면을 AI가 연속 분석·캐시하는 중입니다...'
+          });
           const res = await tagUntaggedAutoDjTracks({
             hostAdapter,
             storage,
             catalogResolver,
-            diagnostics
+            diagnostics,
+            delayMs: 400,
+            shouldAbort: () => autoDjTagAbortRequested,
+            onProgress: (p) => {
+              const curDoc = getDocument();
+              if (!curDoc) return;
+              setBanner(
+                curDoc,
+                'ok',
+                `[${p.batchIndex}/${p.totalBatches}배치 · ${p.batchSize}곡 단위] ${p.providerLabel} 분위기 태깅 중... (${p.processedTargets}/${p.totalTargets}곡 처리 · 누적 ${p.taggedNow}곡 저장)`
+              );
+            }
           });
           await notifyConfig();
+          const doneMsg = res.aborted
+            ? `태깅을 중단했습니다. 이번 실행에서 ${res.taggedNow}곡을 저장했습니다. (전체 ${res.totalTagged}/${res.totalTracks}곡 완료 · 남은 ${res.remainingUntagged}곡은 나중에 이어서 태깅 가능)`
+            : res.taggedNow > 0
+              ? `${res.providerLabel}로 ${res.taggedNow}곡 분위기 태깅을 캐시했습니다! (${res.batchSize}곡/배치 · 전체 ${res.totalTagged}/${res.totalTracks}곡 완료${res.remainingUntagged > 0 ? ` · 남은 ${res.remainingUntagged}곡은 다시 누르면 이어서 처리됩니다` : ''})`
+              : `이미 모든 곡(${res.totalTagged}/${res.totalTracks}곡)의 분위기 태깅이 캐시되어 있습니다!`;
+          autoDjTaggingRunning = false;
+          autoDjTagAbortRequested = false;
           await render({
-            type: 'ok',
-            message:
-              res.taggedNow > 0
-                ? `${res.providerLabel}로 ${res.taggedNow}곡 분위기 태깅을 캐시했습니다! (전체 ${res.totalTagged}/${res.totalTracks}곡 완료${res.remainingUntagged > 0 ? ` · 남은 ${res.remainingUntagged}곡은 한 번 더 누르시면 완료됩니다` : ''})`
-                : `이미 모든 곡(${res.totalTagged}/${res.totalTracks}곡)의 분위기 태깅이 캐시되어 있습니다!`
+            type: res.aborted ? 'warn' : 'ok',
+            message: doneMsg
           });
         } catch (err) {
-          setBanner(doc, 'error', formatErr(err, '오토 DJ AI 자동 태깅 실패'));
+          autoDjTaggingRunning = false;
+          autoDjTagAbortRequested = false;
+          await render({
+            type: 'error',
+            message: formatErr(err, '오토 DJ AI 자동 태깅 실패')
+          });
         }
       };
     }
@@ -1884,7 +1938,16 @@ function createSettingsModal({
         try {
           const id = btn.getAttribute('data-rm-link-playlist-id') || '';
           const name = btn.getAttribute('data-rm-link-playlist-name') || id;
-          const items = await spotifyConnect.getPlaylistItems(id, 50);
+          setBanner(doc, 'ok', `"${name}" 곡 목록을 50곡씩 불러오는 중...`);
+          const items =
+            typeof spotifyConnect.getPlaylistItemsAll === 'function'
+              ? await spotifyConnect.getPlaylistItemsAll(id, 500, {
+                  delayMs: 200,
+                  onProgress: (p) => {
+                    setBanner(doc, 'ok', `"${name}" 불러오는 중... (${p.loaded}곡 / 최대 ${p.maxItems}곡)`);
+                  }
+                })
+              : await spotifyConnect.getPlaylistItems(id, 50);
           const linked = await catalogResolver.linkUserPlaylist({
             botKey: catalog.botKey,
             playlist: { id, name },

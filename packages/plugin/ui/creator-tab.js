@@ -14,6 +14,7 @@ const {
   normalizeFirstMessages
 } = require('../adapters/playback-interface.js');
 const { callLlmByProvider, getProviderLabel } = require('../engine/llm-client.js');
+const { runBatchAiTagging } = require('../engine/autodj-tagger.js');
 const {
   extractBotProfileFromHost,
   buildCopyableRecommendationPrompt,
@@ -260,67 +261,106 @@ function mergeAiTagDrafts(tracks, suggestions) {
   return { tracks: nextTracks, updatedCount };
 }
 
+function summarizeCatalogQuotas(tracks) {
+  const list = Array.isArray(tracks) ? tracks : [];
+  const charCounts = new Map();
+  const personaCounts = new Map();
+  for (const tr of list) {
+    if (!tr || typeof tr !== 'object') continue;
+    if (Array.isArray(tr.characters)) {
+      for (const rawC of tr.characters) {
+        const c = String(rawC || '').trim();
+        if (!c) continue;
+        charCounts.set(c, (charCounts.get(c) || 0) + 1);
+      }
+    }
+    if (Array.isArray(tr.personas)) {
+      for (const rawP of tr.personas) {
+        const p = String(rawP || '').trim();
+        if (!p) continue;
+        personaCounts.set(p, (personaCounts.get(p) || 0) + 1);
+      }
+    }
+  }
+  const overCharList = [];
+  for (const [name, count] of charCounts.entries()) {
+    if (count > 50) overCharList.push({ name, count });
+  }
+  const overPersonaList = [];
+  for (const [name, count] of personaCounts.entries()) {
+    if (count > 50) overPersonaList.push({ name, count });
+  }
+  return {
+    total: list.length,
+    distinctCharCount: charCounts.size,
+    overCharList,
+    overPersonaList,
+    overJev250: list.length > 250
+  };
+}
+
 async function generateAiTagsForTracks({
   hostAdapter,
   storage,
   tracks,
   botTitle = '',
   botContext = '',
+  forceAll = false,
+  onBatchMerged = null,
+  onProgress = null,
+  shouldAbort = null,
   diagnostics = null
 }) {
   if (!Array.isArray(tracks) || tracks.length === 0) {
     throw new Error('태깅할 곡이 목록에 없습니다. 먼저 플레이리스트나 곡을 추가해 주세요.');
   }
 
-  const batch = tracks.slice(0, 25);
-  const sys = [
-    'You are the RisuMusic OST Catalog Tagger for Korean AI roleplay bots.',
-    'Given a list of tracks (id, title, artist) and optional bot world/character context, output ONLY a JSON array:',
-    '[{"id":"<exact id>","characters":["<char name if specific, else empty>"],"moods":["<2~4 short Korean mood tags>"],"note":"<short Korean playback timing guide>","priority":1|2|3}]',
-    'STRICT: Keep exact id values. Do NOT output prose or markdown outside the JSON array.'
-  ].join('\n');
+  let workingTracks = tracks.slice();
+  let totalUpdated = 0;
 
-  const usr = [
-    `봇 제목: ${botTitle || '(미지정)'}`,
-    botContext ? `세계관/등장인물 메모: ${botContext.slice(0, 600)}` : '',
-    '',
-    '[TRACKS]',
-    batch.map((t) => `- id=${t.id} | title=${t.title} | artist=${t.artist || ''}`).join('\n')
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const messages = [
-    { role: 'system', content: sys },
-    { role: 'user', content: usr }
-  ];
-
-  const config = await storage.getConfig();
-  const auth = await storage.getAuth();
-  const provider = config.creatorTagModel || config.auxProvider || 'host';
-  const rawText = await callLlmByProvider({
-    providerId: provider,
-    messages,
-    temperature: 0.3,
-    maxTokens: 1400,
-    config,
-    auth,
-    hostAdapter
+  const runRes = await runBatchAiTagging({
+    hostAdapter,
+    storage,
+    tracks: workingTracks,
+    sourceName: botTitle || '(미지정)',
+    botContext,
+    includeCharacters: true,
+    forceAll,
+    delayMs: 400,
+    onProgress,
+    shouldAbort,
+    diagnostics,
+    onBatchTagged: async (batchTagged, meta) => {
+      const merged = mergeAiTagDrafts(workingTracks, batchTagged);
+      workingTracks = merged.tracks;
+      totalUpdated += merged.updatedCount;
+      if (typeof onBatchMerged === 'function') {
+        await onBatchMerged(workingTracks, merged.updatedCount, meta);
+      }
+      return { savedCount: merged.updatedCount };
+    }
   });
 
-  const suggestions = parseAiTaggingResponse(rawText);
-  if (suggestions.length === 0) {
+  if (totalUpdated === 0 && !runRes.aborted && runRes.totalTargets > 0) {
     throw new Error('AI 응답에서 유효한 태그 초안 JSON 배열을 찾지 못했습니다.');
   }
-  const merged = mergeAiTagDrafts(tracks, suggestions);
-  if (diagnostics) {
-    diagnostics.record('INFO', {
-      code: 'CREATOR_AI_TAGGED',
+  if (diagnostics && (totalUpdated > 0 || runRes.aborted)) {
+    diagnostics.record(runRes.aborted ? 'WARN' : 'INFO', {
+      code: runRes.aborted ? 'CREATOR_AI_TAG_ABORTED' : 'CREATOR_AI_TAGGED',
       source: 'creator',
-      message: `${getProviderLabel(provider, { short: true })} 자동 태깅 초안 ${merged.updatedCount}곡 반영 완료`
+      message: runRes.aborted
+        ? `${runRes.providerLabel} 제작자 자동 태깅 중단 (${totalUpdated}곡 반영 완료)`
+        : `${runRes.providerLabel} 자동 태깅 초안 ${totalUpdated}곡 반영 완료 (${runRes.batchSize}곡/배치)`
     });
   }
-  return merged;
+  return {
+    tracks: workingTracks,
+    updatedCount: totalUpdated,
+    aborted: runRes.aborted,
+    batchSize: runRes.batchSize,
+    providerLabel: runRes.providerLabel,
+    remainingUntagged: runRes.remainingUntagged
+  };
 }
 
 function triggerTextDownload(doc, filename, content) {
@@ -365,6 +405,11 @@ function createCreatorTab({
   let modalView = ''; // '' | 'tracks' | 'recommend'
   let editingTrackIdx = -1;
   let modalSearchQuery = '';
+  let compactVisibleLimit = 50;
+  let modalPage = 1;
+  const MODAL_PAGE_SIZE = 50;
+  let aiTaggingRunning = false;
+  let aiTagAbortRequested = false;
   let previewFallbackTrack = null;
   let botGreetings = [];
   let personaList = [];
@@ -558,10 +603,17 @@ function createCreatorTab({
           .join('')}</div>`
       : '';
 
+    const visibleCompactTracks = draft.tracks.slice(0, compactVisibleLimit);
+    const compactMoreHtml =
+      draft.tracks.length > compactVisibleLimit
+        ? `<div class="rm-row" style="margin-top:8px;">
+            <button type="button" class="rm-btn full" id="rm-cr-compact-more">+50곡 더 보기 (${visibleCompactTracks.length} / ${draft.tracks.length}곡 표시 중)</button>
+          </div>`
+        : '';
     const compactTracksHtml =
       draft.tracks.length === 0
         ? `<div class="rm-hint">아직 추가된 곡이 없습니다. 위에서 AI 추천·Spotify 검색·플레이리스트 가져오기 또는 곡 링크를 추가해 보세요.</div>`
-        : `<div class="rm-scroll-box" id="rm-cr-compact-list">${draft.tracks
+        : `<div class="rm-scroll-box" id="rm-cr-compact-list">${visibleCompactTracks
             .map((tr, idx) => {
               const isDup = dupUriSet.has(tr.uri);
               const sub = [
@@ -586,7 +638,7 @@ function createCreatorTab({
                   </div>
                 </div>`;
             })
-            .join('')}</div>`;
+            .join('')}</div>${compactMoreHtml}`;
 
     const buildTrackDetailCard = (tr, idx) => {
       const isDup = dupUriSet.has(tr.uri);
@@ -659,6 +711,20 @@ function createCreatorTab({
           .includes(q);
       });
 
+    const totalModalPages = Math.max(1, Math.ceil(filteredModalTracks.length / MODAL_PAGE_SIZE));
+    if (modalPage > totalModalPages) modalPage = totalModalPages;
+    if (modalPage < 1) modalPage = 1;
+    const modalPageStart = (modalPage - 1) * MODAL_PAGE_SIZE;
+    const pagedModalTracks = filteredModalTracks.slice(modalPageStart, modalPageStart + MODAL_PAGE_SIZE);
+    const modalPagerHtml =
+      totalModalPages > 1
+        ? `<div class="rm-row-between" style="margin:6px 0;">
+            <button type="button" class="rm-btn ghost" data-rm-cr-modal-page="prev" ${modalPage <= 1 ? 'disabled' : ''}>◀ 이전 50곡</button>
+            <span class="rm-hint">${modalPage} / ${totalModalPages} 페이지 (${modalPageStart + 1}~${Math.min(filteredModalTracks.length, modalPageStart + MODAL_PAGE_SIZE)} / 총 ${filteredModalTracks.length}곡)</span>
+            <button type="button" class="rm-btn ghost" data-rm-cr-modal-page="next" ${modalPage >= totalModalPages ? 'disabled' : ''}>다음 50곡 ▶</button>
+          </div>`
+        : '';
+
     const tracksModalHtml =
       modalView === 'tracks'
         ? `<div class="rm-submodal-backdrop" id="rm-cr-tracks-modal">
@@ -676,10 +742,11 @@ function createCreatorTab({
                   <input id="rm-cr-modal-search" class="rm-input" style="flex:1;min-width:180px;" type="text" value="${escapeHtml(modalSearchQuery)}" placeholder="곡 제목 · 아티스트 · 태그 검색">
                   <button type="button" class="rm-btn" id="rm-cr-modal-search-btn">검색</button>
                 </div>
+                ${modalPagerHtml}
                 ${
-                  filteredModalTracks.length === 0
+                  pagedModalTracks.length === 0
                     ? '<div class="rm-hint">표시할 곡이 없습니다.</div>'
-                    : filteredModalTracks
+                    : pagedModalTracks
                         .map(({ tr, idx }) => {
                           if (editingTrackIdx === idx) return buildTrackDetailCard(tr, idx);
                           const isDup = dupUriSet.has(tr.uri);
@@ -698,6 +765,7 @@ function createCreatorTab({
                         })
                         .join('')
                 }
+                ${modalPagerHtml}
               </div>
             </div>
           </div>`
@@ -721,6 +789,24 @@ function createCreatorTab({
             </div>
           </div>`
         : '';
+
+    const quotaSummary = summarizeCatalogQuotas(draft.tracks);
+    const quotaNotes = [];
+    if (quotaSummary.overJev250) {
+      quotaNotes.push(`총 ${quotaSummary.total}곡 — 보조·외부 생성 모델은 최대 500곡 전수 선곡, Jev는 250곡 초과 시 스마트 균형 로컬 필터로 250곡 압축 후 1회 판정`);
+    }
+    if (quotaSummary.distinctCharCount >= 2 && quotaSummary.overCharList.length > 0) {
+      const charText = quotaSummary.overCharList.slice(0, 3).map((x) => `${x.name}(${x.count}곡)`).join(', ');
+      quotaNotes.push(`다중 캐릭터 50곡 균형 안내: ${charText} — 런타임 필터 개입 시 캐릭터당 최대 50곡 균등 배분`);
+    }
+    if (quotaSummary.overPersonaList.length > 0) {
+      const perText = quotaSummary.overPersonaList.slice(0, 3).map((x) => `${x.name}(${x.count}곡)`).join(', ');
+      quotaNotes.push(`페르소나 50곡 균형 안내: ${perText} — 런타임 필터 개입 시 페르소나당 최대 50곡 균등 배분`);
+    }
+    const quotaHintHtml = quotaNotes.length
+      ? `<div class="rm-notice-warn" id="rm-cr-quota-hint" style="margin:8px 0;">${quotaNotes.map((line) => `<div>• ${escapeHtml(line)}</div>`).join('')}</div>`
+      : '';
+    const untaggedDraftCount = draft.tracks.filter((t) => !Array.isArray(t.moods) || t.moods.length === 0).length;
 
     const liveLorePreview = serializeCatalogBlock(draft);
 
@@ -914,6 +1000,7 @@ function createCreatorTab({
           </div>
         </div>
         <p class="rm-sub">곡을 추가·수정한 뒤 아래 <b>[봇 로어북에 바로 저장]</b>을 누르면 봇의 로어북 탭에 <code>${escapeHtml(LOREBOOK_META.ENTRY_NAME)}</code> 항목으로 즉시 생성·갱신됩니다.</p>
+        ${quotaHintHtml}
         ${compactTracksHtml}
         ${greetingAssignHtml}
       </section>
@@ -940,8 +1027,13 @@ function createCreatorTab({
           <textarea id="rm-cr-bot-context" class="rm-textarea" placeholder="예: 엘리나는 냉철한 여기사, 카이토는 유쾌한 길드 동료. 중세 판타지 분위기.">${escapeHtml(botContext)}</textarea>
         </div>
         <div class="rm-row">
-          <button type="button" class="rm-btn primary" id="rm-cr-ai-tag">AI 자동 태그 초안 채우기 (최대 25곡)</button>
+          ${
+            aiTaggingRunning
+              ? '<button type="button" class="rm-btn danger" id="rm-cr-ai-tag-stop">⏹ 태깅 중단</button>'
+              : `<button type="button" class="rm-btn primary" id="rm-cr-ai-tag">AI 자동 태그 초안 채우기 (${untaggedDraftCount > 0 ? `미분류 ${untaggedDraftCount}곡` : `전체 ${draft.tracks.length}곡 재태깅`})</button>`
+          }
         </div>
+        <div class="rm-hint" style="margin-top:6px;">외부 AI는 100곡 단위(maxTokens 16384), RisuAI 호스트 내장 모델은 50곡 단위로 자동 분할해 전체 연속 태깅합니다. (배치마다 즉시 반영 · 중단 가능)</div>
       </section>
 
       <section class="rm-card">
@@ -1085,6 +1177,33 @@ function createCreatorTab({
     if (modalSearchBtn) {
       modalSearchBtn.onclick = async () => {
         flushInputsFromDom(doc);
+        modalPage = 1;
+        await rerender();
+      };
+    }
+
+    const compactMoreBtn = byId('rm-cr-compact-more');
+    if (compactMoreBtn) {
+      compactMoreBtn.onclick = async () => {
+        flushInputsFromDom(doc);
+        compactVisibleLimit += 50;
+        await rerender();
+      };
+    }
+
+    for (const prevBtn of doc.querySelectorAll('[data-rm-cr-modal-page="prev"]')) {
+      prevBtn.onclick = async () => {
+        flushInputsFromDom(doc);
+        if (modalPage > 1) {
+          modalPage -= 1;
+          await rerender();
+        }
+      };
+    }
+    for (const nextBtn of doc.querySelectorAll('[data-rm-cr-modal-page="next"]')) {
+      nextBtn.onclick = async () => {
+        flushInputsFromDom(doc);
+        modalPage += 1;
         await rerender();
       };
     }
@@ -1137,6 +1256,20 @@ function createCreatorTab({
         flushInputsFromDom(doc);
         editingTrackIdx = Number(btn.getAttribute('data-rm-cr-edit-open'));
         modalView = 'tracks';
+        const q = modalSearchQuery.trim().toLowerCase();
+        const filteredIds = draft.tracks
+          .map((tr, i) => ({ tr, i }))
+          .filter(({ tr }) => {
+            if (!q) return true;
+            return [tr.id, tr.title, tr.artist, (tr.characters || []).join(' '), (tr.moods || []).join(' '), tr.note]
+              .join(' ')
+              .toLowerCase()
+              .includes(q);
+          });
+        const pos = filteredIds.findIndex((item) => item.i === editingTrackIdx);
+        if (pos >= 0) {
+          modalPage = Math.floor(pos / MODAL_PAGE_SIZE) + 1;
+        }
         await rerender();
       };
     }
@@ -1219,7 +1352,16 @@ function createCreatorTab({
         try {
           const plId = btn.getAttribute('data-rm-cr-import-pl') || '';
           const plName = btn.getAttribute('data-rm-cr-import-name') || plId;
-          const items = await spotifyConnect.getPlaylistItems(plId, 50);
+          setBanner(doc, 'ok', `"${plName}" 곡 목록을 50곡씩 불러오는 중...`);
+          const items =
+            typeof spotifyConnect.getPlaylistItemsAll === 'function'
+              ? await spotifyConnect.getPlaylistItemsAll(plId, 500, {
+                  delayMs: 200,
+                  onProgress: (p) => {
+                    setBanner(doc, 'ok', `"${plName}" 불러오는 중... (${p.loaded}곡 / 최대 ${p.maxItems}곡)`);
+                  }
+                })
+              : await spotifyConnect.getPlaylistItems(plId, 50);
           const existingUris = new Set(draft.tracks.map((t) => t.uri));
           let added = 0;
           for (let i = 0; i < items.length; i += 1) {
@@ -1757,27 +1899,64 @@ function createCreatorTab({
       };
     }
 
+    const aiTagStopBtn = byId('rm-cr-ai-tag-stop');
+    if (aiTagStopBtn) {
+      aiTagStopBtn.onclick = () => {
+        aiTagAbortRequested = true;
+        setBanner(doc, 'warn', '현재 배치 반영 후 자동 태깅을 중단합니다...');
+      };
+    }
+
     const aiTagBtn = byId('rm-cr-ai-tag');
     if (aiTagBtn) {
       aiTagBtn.onclick = async () => {
+        if (aiTaggingRunning) return;
         flushInputsFromDom(doc);
+        const untaggedNow = draft.tracks.filter((t) => !Array.isArray(t.moods) || t.moods.length === 0).length;
+        const forceAll = untaggedNow === 0;
+        aiTaggingRunning = true;
+        aiTagAbortRequested = false;
         try {
-          setBanner(doc, 'ok', '보조 AI로 등장인물·분위기·설명 초안을 생성 중입니다...');
+          await rerender({
+            type: 'ok',
+            message: '보조 AI로 등장인물·분위기·설명 초안을 연속 생성 중입니다...'
+          });
           const res = await generateAiTagsForTracks({
             hostAdapter,
             storage,
             tracks: draft.tracks,
             botTitle: draft.botTitle,
             botContext,
-            diagnostics
+            forceAll,
+            diagnostics,
+            shouldAbort: () => aiTagAbortRequested,
+            onBatchMerged: async (updatedTracks) => {
+              draft.tracks = updatedTracks;
+            },
+            onProgress: (p) => {
+              setBanner(
+                doc,
+                'ok',
+                `[${p.batchIndex}/${p.totalBatches}배치 · ${p.batchSize}곡 단위] ${p.providerLabel} 자동 태깅 중... (${p.processedTargets}/${p.totalTargets}곡 처리 · 누적 ${p.taggedNow}곡 반영)`
+              );
+            }
           });
           draft.tracks = res.tracks;
+          aiTaggingRunning = false;
+          aiTagAbortRequested = false;
           await rerender({
-            type: 'ok',
-            message: `AI 자동 태깅 초안을 ${res.updatedCount}곡에 반영했습니다! 내용을 검토한 뒤 로어북 블록으로 복사하세요.`
+            type: res.aborted ? 'warn' : 'ok',
+            message: res.aborted
+              ? `자동 태깅을 중단했습니다. 지금까지 ${res.updatedCount}곡의 초안을 반영했습니다. (남은 미분류 ${res.remainingUntagged}곡은 다시 눌러 이어서 진행 가능)`
+              : `${res.providerLabel} 자동 태깅 초안을 ${res.updatedCount}곡에 반영했습니다! (${res.batchSize}곡/배치) 내용을 검토한 뒤 로어북에 저장하세요.`
           });
         } catch (err) {
-          setBanner(doc, 'error', formatErr(err, 'AI 자동 태깅 실패'));
+          aiTaggingRunning = false;
+          aiTagAbortRequested = false;
+          await rerender({
+            type: 'error',
+            message: formatErr(err, 'AI 자동 태깅 실패')
+          });
         }
       };
     }

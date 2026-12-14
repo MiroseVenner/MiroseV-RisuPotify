@@ -5,9 +5,20 @@
  * 공식 지원 호스트: RisuAI (kwaroran/RisuAI), PocketRisu (PocketRisu/PocketRisu) 전용
  */
 
-const PLUGIN_VERSION = '0.3.1';
+const PLUGIN_VERSION = '0.3.2';
 
 const RELEASE_CHANGELOG = Object.freeze([
+  Object.freeze({
+    version: '0.3.2',
+    tag: '알파',
+    title: 'v0.3.2 알파 — 모델별 동적 상한(250/500곡) · 50곡 시간차 로드 · 통합 연속 AI 태깅',
+    items: Object.freeze([
+      'Spotify 500곡 시간차 불러오기 통일: 봇 연결 플레이리스트·제작자 스튜디오·기본 오토 DJ·좋아요 표시한 곡 모두 50곡 단위(200ms 간격) 페이지네이션으로 최대 500곡까지 실시간 진행 표시와 함께 안전하게 불러옵니다.',
+      '선곡 모델별 동적 상한 & 스마트 50곡 균형 쿼터: OpenRouter Jev는 최대 250곡 무손실 1회 판정(초과 시 다중 캐릭터·페르소나당 최대 50곡 균등 필터), 보조·외부 생성 모델(Gemini 3.8 Flash · 4 Hydrogen 등)은 최대 500곡 전수 선곡을 지원합니다. (1인 봇·공통 플리는 제한 없이 500곡 풀 사용)',
+      '통합 증분 AI 태깅 엔진(오토 DJ + 제작자 스튜디오): 외부 API는 100곡 단위(maxTokens 16384), RisuAI 호스트 내장 모델은 50곡 단위(maxTokens 8192)로 자동 분기해 미분류 곡 전체를 400ms 간격으로 연속 태깅하며, 배치마다 즉시 저장·[태깅 중단] 버튼·잘린 JSON 부분 복구를 지원합니다.',
+      'Thinking 모델 maxTokens 보강(보조 선곡 2048 · OST 추천 4096) 및 모바일 Zero-Lag 보호용 제작자 스튜디오 50곡 더보기/페이지네이션·오프라인 제작기 동기화 적용.'
+    ])
+  }),
   Object.freeze({
     version: '0.3.1',
     tag: '알파',

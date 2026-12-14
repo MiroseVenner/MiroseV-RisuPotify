@@ -405,7 +405,31 @@ function stripThinkingBlocks(text) {
   return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function selectTopTracksLocally(validTracks, stateText, currentTrack, recentTrackIds = [], limit = 250) {
+const MODEL_TRACK_CAPS = Object.freeze({
+  JEV: 250,
+  AUX_GENERATION: 500,
+  MAIN_TAG: 15,
+  PER_CHARACTER_QUOTA: 50,
+  PER_PERSONA_QUOTA: 50
+});
+
+function getTrackSelectionCap(providerId) {
+  const pid = String(providerId || '').trim();
+  if (pid === 'openrouter_jev') return MODEL_TRACK_CAPS.JEV;
+  if (pid === 'main') return MODEL_TRACK_CAPS.MAIN_TAG;
+  return MODEL_TRACK_CAPS.AUX_GENERATION;
+}
+
+function getTaggingBatchSpec(providerId) {
+  const raw = String(providerId || '').trim();
+  const normalized = !raw || raw === 'openrouter_jev' || raw === 'main' || raw === 'manual' ? 'host' : raw;
+  if (normalized === 'host' || normalized === 'host_main') {
+    return { providerId: normalized, batchSize: 50, maxTokens: 8192, isExternal: false };
+  }
+  return { providerId: normalized, batchSize: 100, maxTokens: 16384, isExternal: true };
+}
+
+function selectTopTracksLocally(validTracks, stateText, currentTrack, recentTrackIds = [], limit = 250, options = {}) {
   if (!Array.isArray(validTracks) || validTracks.length <= limit) return validTracks;
   const hay = String(stateText || '').toLowerCase();
   const recentSet = new Set(Array.isArray(recentTrackIds) ? recentTrackIds : []);
@@ -414,6 +438,7 @@ function selectTopTracksLocally(validTracks, stateText, currentTrack, recentTrac
   const scored = validTracks.map((tr, idx) => {
     let score = Number(tr.priority) || 1;
     if (tr.id === curId) score += 20;
+    if (tr.personaMatched) score += 6;
     if (recentSet.has(tr.id)) score -= 3;
     const tokens = [
       ...(Array.isArray(tr.characters) ? tr.characters : []),
@@ -431,7 +456,73 @@ function selectTopTracksLocally(validTracks, stateText, currentTrack, recentTrac
   });
 
   scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
-  return scored.slice(0, limit).map((item) => item.tr);
+
+  // 다중 캐릭터 봇(고유 등장인물 2명 이상)일 때만 캐릭터당 50곡 균등 쿼터 적용,
+  // 1인 캐릭터 봇·공통 플리·오토 DJ는 전체 limit을 제한 없이 사용
+  const distinctChars = new Set();
+  for (const tr of validTracks) {
+    if (Array.isArray(tr.characters)) {
+      for (const c of tr.characters) {
+        const norm = String(c || '').trim().toLowerCase();
+        if (norm) distinctChars.add(norm);
+      }
+    }
+  }
+  const useCharQuota = distinctChars.size >= 2;
+  const perCharQuota = Math.max(
+    1,
+    Number(options && options.perCharacterQuota) || MODEL_TRACK_CAPS.PER_CHARACTER_QUOTA
+  );
+  const perPersonaQuota = Math.max(
+    1,
+    Number(options && options.perPersonaQuota) || MODEL_TRACK_CAPS.PER_PERSONA_QUOTA
+  );
+
+  const selected = [];
+  const overflow = [];
+  const charCounts = new Map();
+  const personaCounts = new Map();
+
+  for (let i = 0; i < scored.length; i += 1) {
+    if (selected.length >= limit) break;
+    const { tr } = scored[i];
+    const normChars = Array.isArray(tr.characters)
+      ? tr.characters.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    const normPersonas = Array.isArray(tr.personas)
+      ? tr.personas.map((p) => String(p || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+
+    if (tr.id !== curId) {
+      if (useCharQuota && normChars.length > 0) {
+        const allCharsFull = normChars.every((c) => (charCounts.get(c) || 0) >= perCharQuota);
+        if (allCharsFull) {
+          overflow.push(tr);
+          continue;
+        }
+      }
+      if (normPersonas.length > 0) {
+        const allPersonasFull = normPersonas.every((p) => (personaCounts.get(p) || 0) >= perPersonaQuota);
+        if (allPersonasFull) {
+          overflow.push(tr);
+          continue;
+        }
+      }
+    }
+
+    selected.push(tr);
+    for (const c of normChars) {
+      charCounts.set(c, (charCounts.get(c) || 0) + 1);
+    }
+    for (const p of normPersonas) {
+      personaCounts.set(p, (personaCounts.get(p) || 0) + 1);
+    }
+  }
+
+  for (let i = 0; i < overflow.length && selected.length < limit; i += 1) {
+    selected.push(overflow[i]);
+  }
+  return selected;
 }
 
 function formatTrackCriteriaForJev(track) {
@@ -568,8 +659,8 @@ async function callOpenRouterJevDecision({
 
   const instructions = `롤플레잉 대화의 가장 최근 장면에 가장 어울리는 배경음악을 하나 고르세요. ${priorityRule} ${keepRule}${diversityRule}`;
 
-  // Jev choice 상한: 2~255개. 250곡 초과 시 다중 API 호출 없이 로컬 사전 필터로 압축해 항상 1회만 호출
-  const MAX_TRACKS_PER_CALL = 250;
+  // Jev choice 상한: 2~255개. 250곡 초과 시 다중 API 호출 없이 스마트 균형 로컬 필터로 압축해 항상 1회만 호출
+  const MAX_TRACKS_PER_CALL = getTrackSelectionCap('openrouter_jev');
   const finalists = selectTopTracksLocally(
     validTracks,
     stateText,
@@ -753,11 +844,15 @@ async function callLlmByProvider({
 
 module.exports = {
   LLM_PROVIDERS,
+  MODEL_TRACK_CAPS,
   EXTERNAL_PROVIDER_IDS,
   AUTO_SELECT_MODEL_IDS,
   CREATOR_MODEL_IDS,
   getProviderMeta,
   getProviderLabel,
+  getTrackSelectionCap,
+  getTaggingBatchSpec,
+  selectTopTracksLocally,
   resolveProviderEndpoint,
   extractResultString,
   hasUnclosedThinkingBlock,

@@ -1439,7 +1439,7 @@
             model: model || 'gpt-4o-mini',
             messages,
             temperature: 0.55,
-            max_tokens: 1800
+            max_tokens: 4096
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -1855,11 +1855,12 @@
       return;
     }
     const collected = [];
-    let nextUrl = SPOTIFY_API_BASE + '/playlists/' + encodeURIComponent(playlistId) + '/items?limit=100';
+    let nextUrl = SPOTIFY_API_BASE + '/playlists/' + encodeURIComponent(playlistId) + '/items?limit=50';
     let guard = 0;
 
     try {
-      while (nextUrl && guard < 5) {
+      setBanner('ok', '"' + playlistName + '" 곡 목록을 50곡씩 불러오는 중...');
+      while (nextUrl && guard < 10) {
         guard += 1;
         const res = await fetch(nextUrl, {
           headers: { Authorization: 'Bearer ' + spotifyMem.accessToken }
@@ -1867,6 +1868,11 @@
         if (res.status === 403) {
           setBanner('error', '2026 Spotify 정책상 본인 소유·협업 플레이리스트만 불러올 수 있습니다 (HTTP 403).');
           return;
+        }
+        if (res.status === 429) {
+          const retryAfter = Number(res.headers.get('Retry-After')) || 5;
+          setBanner('warn', 'Spotify 요청 한도에 도달했습니다 (' + retryAfter + '초 후 재시도). 지금까지 불러온 ' + collected.length + '곡까지만 반영합니다.');
+          break;
         }
         if (!res.ok) {
           setBanner('error', '플레이리스트 수록곡 조회 실패 (HTTP ' + res.status + ').');
@@ -1889,7 +1895,11 @@
             uri
           });
         }
+        setBanner('ok', '"' + playlistName + '" 불러오는 중... (' + collected.length + '곡 / 최대 500곡)');
         nextUrl = data.next || '';
+        if (nextUrl && guard < 10) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
       }
 
       const existingUris = new Set(state.tracks.map((t) => t.uri));

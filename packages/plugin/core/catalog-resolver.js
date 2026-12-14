@@ -771,7 +771,7 @@ function matchesActivePersona(trackPersonas, activePersona) {
   return false;
 }
 
-function formatCatalogForPrompt(tracks, maxTracks = 40) {
+function formatCatalogForPrompt(tracks, maxTracks = 500) {
   const list = Array.isArray(tracks) ? tracks.slice(0, maxTracks) : [];
   if (list.length === 0) return '(등록된 곡 없음)';
   return list
