@@ -5,9 +5,19 @@
  * 공식 지원 호스트: RisuAI (kwaroran/RisuAI), PocketRisu (PocketRisu/PocketRisu) 전용
  */
 
-const PLUGIN_VERSION = '0.3.2';
+const PLUGIN_VERSION = '0.3.3';
 
 const RELEASE_CHANGELOG = Object.freeze([
+  Object.freeze({
+    version: '0.3.3',
+    tag: '알파',
+    title: 'v0.3.3 알파 — Gemini Decision 2 (Google AI Studio · OpenRouter) 1순위 선곡 지원',
+    items: Object.freeze([
+      'Gemini Decision 2 정식 지원 (1순위 추천 · 선곡 전용): Google AI Studio(/v1beta/decisions, 무료 프로토타이핑 티어 · $0.10/1M 입력 · 출력 토큰 0 · 120~170ms)와 OpenRouter(google/gemini-decision-2, /api/v1/decisions · 404/405 시 alpha 자동 폴백) 2종 공급자를 추가했습니다.',
+      '확률 분포 기반 초고속 1회 선곡 + 자동 대기열 예약: 기존 Jev와 동일한 2~255 선택지 제약(최대 250곡 무손실 1회 판정 · 초과 시 50곡 스마트 균형 필터)을 공용 Decisions 엔진으로 통합해 1위 곡 재생과 2~4위 곡 자동 예약을 환각 0%로 수행합니다.',
+      'API 키 자동 공유 & 설정·마법사·미니 플레이어 UI 개편: Google AI Studio 일반 모델 ↔ Decision 2 간 키 자동 공유, OpenRouter 3종(Gemini Decision 2 · Jev · 일반) 간 키 자동 공유를 적용하고 3단계 마법사·고급 설정·미니 플레이어 선택 순위를 갱신했습니다. (기존 OpenRouter Jev 설정은 그대로 유지됩니다.)'
+    ])
+  }),
   Object.freeze({
     version: '0.3.2',
     tag: '알파',

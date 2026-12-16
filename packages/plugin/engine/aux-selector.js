@@ -5,7 +5,8 @@ const {
   extractResultString,
   hasUnclosedThinkingBlock,
   stripThinkingBlocks,
-  callOpenRouterJevDecision,
+  isDecisionOnlyProvider,
+  callDecisionModelSelection,
   callLlmByProvider,
   getProviderLabel,
   getTrackSelectionCap,
@@ -237,8 +238,9 @@ function createAuxSelector({ hostAdapter, storage, diagnostics = null }) {
           : config.auxProvider || 'host';
 
       let parsed;
-      if (provider === 'openrouter_jev') {
-        const jevRes = await callOpenRouterJevDecision({
+      if (isDecisionOnlyProvider(provider)) {
+        const decisionRes = await callDecisionModelSelection({
+          providerId: provider,
           hostAdapter,
           config,
           auth,
@@ -248,7 +250,7 @@ function createAuxSelector({ hostAdapter, storage, diagnostics = null }) {
           catalogTracks,
           activePersona
         });
-        parsed = { ok: true, decision: jevRes.decision };
+        parsed = { ok: true, decision: decisionRes.decision };
       } else {
         const selectionCap = getTrackSelectionCap(provider);
         const messages = buildAuxMessages({

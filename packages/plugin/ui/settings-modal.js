@@ -19,6 +19,7 @@ const {
   CREATOR_MODEL_IDS,
   getProviderMeta,
   getProviderLabel,
+  isDecisionOnlyProvider,
   resolveProviderEndpoint,
   hasProviderApiKey
 } = require('../engine/llm-client.js');
@@ -125,7 +126,7 @@ function createSettingsModal({
   let autoDjPlaylists = [];
   let lastTrackInput = '';
   let activeTab = 'general'; // 'general' | 'advanced' | 'creator' | 'logs'
-  let editingProvider = 'openrouter_jev'; // 고급 설정 최상단 외부 모델 편집 대상 (1순위 추천 Jev 우선 표시)
+  let editingProvider = 'gemini_decision'; // 고급 설정 최상단 외부 모델 편집 대상 (1순위 추천 AIS Gemini Decision 2 우선 표시)
   let catalogModalOpen = false;
   let changelogModalOpen = false;
   let toastHideTimer = null;
@@ -302,7 +303,7 @@ function createSettingsModal({
             <label>빠른 로어북 문법 예시 (항상 활성화 OFF · 키: __risupotify_music_list__)</label>
             <pre class="rm-log-box">${escapeHtml(sampleSyntax)}</pre>
           </div>
-          <p class="rm-hint">Spotify 연결·오토 DJ·화면 테마는 ‘일반 설정’ 탭, AI 선곡 모델(1순위 Jev · 2순위 내장 보조)은 ‘고급 설정’ 탭, 로어북 편집은 ‘제작자 스튜디오’ 탭, 문제 제보는 ‘진단 로그’ 탭에서 확인할 수 있습니다.</p>
+          <p class="rm-hint">Spotify 연결·오토 DJ·화면 테마는 ‘일반 설정’ 탭, AI 선곡 모델(1순위 Gemini Decision 2 · 대안 Jev · 무키 내장 보조)은 ‘고급 설정’ 탭, 로어북 편집은 ‘제작자 스튜디오’ 탭, 문제 제보는 ‘진단 로그’ 탭에서 확인할 수 있습니다.</p>
         </div>
         <footer class="rm-submodal-foot">
           <span class="rm-hint">이 버전에서는 다시 자동으로 뜨지 않습니다.</span>
@@ -610,7 +611,7 @@ function createSettingsModal({
             <div class="rm-sp-inset">
               <div class="rm-sp-row-text">
                 <span class="rm-sp-row-title" id="rm-set-autodj-summary">${autoDjStatus.configured ? `${escapeHtml(autoDjStatus.sourceName)} · 총 ${autoDjStatus.total}곡 (AI 분위기 태그 ${autoDjStatus.taggedCount}/${autoDjStatus.total}곡)` : '기본 오토 DJ 미설정'}</span>
-                <span class="rm-sp-row-desc">최대 500곡을 50곡씩 시간차로 불러옵니다. 최초 1회 [AI 분위기 태깅]을 돌려 캐시해 두면(외부 AI 100곡 · 내장 모델 50곡 단위 연속 처리), 이후 대화에서는 Jev(최대 250곡 무손실 · 초과 시 균형 필터)와 보조 모델(최대 500곡)이 내 노래 분위기를 정확히 읽고 선곡합니다.</span>
+                <span class="rm-sp-row-desc">최대 500곡을 50곡씩 시간차로 불러옵니다. 최초 1회 [AI 분위기 태깅]을 돌려 캐시해 두면(외부 AI 100곡 · 내장 모델 50곡 단위 연속 처리), 이후 대화에서는 Decision 모델(Gemini Decision 2 · Jev, 최대 250곡 무손실 · 초과 시 균형 필터)과 보조 모델(최대 500곡)이 내 노래 분위기를 정확히 읽고 선곡합니다.</span>
               </div>
               <div class="rm-row">
                 <button type="button" class="rm-sp-outline-btn" id="rm-set-autodj-load-pl">내 플레이리스트에서 선택</button>
@@ -643,7 +644,7 @@ function createSettingsModal({
             <div class="rm-sp-row">
               <div class="rm-sp-row-text">
                 <span class="rm-sp-row-title">현재 자동 선곡 모델</span>
-                <span class="rm-sp-row-desc">적용 중: <strong>${escapeHtml(getProviderLabel(config.autoSelectModel))}</strong> · 1순위 추천: <strong>OpenRouter · Jev (선곡 전용)</strong> / 2순위 추천: <strong>내장 보조 모델</strong></span>
+                <span class="rm-sp-row-desc">적용 중: <strong>${escapeHtml(getProviderLabel(config.autoSelectModel))}</strong> · 1순위 추천: <strong>Gemini Decision 2 (AIS / OpenRouter · 선곡 전용)</strong> / 대안: <strong>OpenRouter · Jev</strong> / 무키 기본: <strong>내장 보조 모델</strong></span>
               </div>
               <div class="rm-sp-row-ctrl">
                 <button type="button" class="rm-sp-outline-btn" id="rm-set-goto-advanced">모델 변경 →</button>
@@ -850,7 +851,7 @@ function createSettingsModal({
 
       activeBodyHtml = `
           <div class="rm-notice-warn" id="rm-adv-beginner-notice">
-            <strong>초심자 권장 안내:</strong> 이 화면의 항목을 잘 모르시거나 처음 사용하시는 경우, <strong>OpenRouter 키가 있으면 1순위 추천인 OpenRouter · Jev(선곡 전용)</strong>를, 별도 키 없이 쓰시려면 <strong>2순위 추천인 기본값(내장 보조 모델)</strong>을 그대로 사용하시는 것을 권장합니다.
+            <strong>초심자 권장 안내:</strong> 이 화면의 항목을 잘 모르시거나 처음 사용하시는 경우, <strong>Google AI Studio 키가 있으면 1순위 추천인 AIS · Gemini Decision 2(무료 티어 · 선곡 전용)</strong>, OpenRouter 키가 있으면 <strong>OpenRouter · Gemini Decision 2</strong>(또는 대안 Jev)를, 별도 키 없이 쓰시려면 <strong>기본값(내장 보조 모델)</strong>을 그대로 사용하시는 것을 권장합니다.
           </div>
 
           <!-- 1. 최상단: 외부 AI 모델 연결 설정 -->
@@ -863,7 +864,7 @@ function createSettingsModal({
               <div class="rm-sp-row">
                 <div class="rm-sp-row-text">
                   <span class="rm-sp-row-title">설정할 외부 AI 서비스</span>
-                  <span class="rm-sp-row-desc">공식 서비스 6종(Jev 포함)은 정확한 공식 호출 주소가 고정되어 있으며, <strong>기타 (직접 입력)</strong>만 주소를 직접 바꿀 수 있습니다.</span>
+                  <span class="rm-sp-row-desc">공식 서비스 8종(Gemini Decision 2 · Jev 포함)은 정확한 공식 호출 주소가 고정되어 있으며, <strong>기타 (직접 입력)</strong>만 주소를 직접 바꿀 수 있습니다.</span>
                 </div>
                 <div class="rm-sp-row-ctrl">
                   <select id="rm-adv-edit-provider" class="rm-sp-select" aria-label="설정할 외부 AI 서비스">
@@ -876,9 +877,15 @@ function createSettingsModal({
                 </div>
               </div>
 
-              ${editingProvider === 'openrouter_jev' ? `
+              ${isDecisionOnlyProvider(editingProvider) ? `
                 <div class="rm-guide" id="rm-adv-jev-note">
-                  <strong>★ Jev는 '대화 중 자동 선곡' 전용 모델입니다.</strong> OpenRouter Decisions API로 최대 250곡을 무손실 1회 판정(251~500곡은 다중 캐릭터·페르소나 50곡 균형 필터 적용)하며, 보조·외부 생성 모델(Gemini 3.8 Flash · 4 Hydrogen 등)은 최대 500곡까지 전수 전달됩니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (OpenRouter 일반 모델과 API 키가 자동 공유됩니다.)
+                  ${
+                    editingProvider === 'gemini_decision'
+                      ? `<strong>★ Google AI Studio · Gemini Decision 2는 '대화 중 자동 선곡' 1순위 추천 모델입니다.</strong> 출력 토큰 0 · 120~170ms 초고속 응답 · 무료 프로토타이핑 티어(유료 \$0.10/1M 입력)를 지원하며, Decisions API로 최대 250곡을 무손실 1회 판정(초과 시 50곡 균형 필터)합니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (Google AI Studio 일반 모델과 API 키가 자동 공유됩니다.)`
+                      : editingProvider === 'openrouter_gemini_decision'
+                        ? `<strong>★ OpenRouter · Gemini Decision 2는 '대화 중 자동 선곡' 1순위 추천 모델입니다.</strong> OpenRouter Decisions API(<code>google/gemini-decision-2</code>)로 출력 토큰 0 · 최대 250곡을 무손실 1회 판정(초과 시 50곡 균형 필터)합니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (OpenRouter 일반 · Jev 모델과 API 키가 자동 공유됩니다.)`
+                        : `<strong>★ Jev는 '대화 중 자동 선곡' 전용 모델입니다.</strong> OpenRouter Decisions API로 최대 250곡을 무손실 1회 판정(251~500곡은 다중 캐릭터·페르소나 50곡 균형 필터 적용)하며, 보조·외부 생성 모델(Gemini 3.8 Flash · 4 Hydrogen 등)은 최대 500곡까지 전수 전달됩니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (OpenRouter 일반 · Gemini Decision 2 모델과 API 키가 자동 공유됩니다.)`
+                  }
                 </div>
               ` : ''}
 
@@ -924,7 +931,7 @@ function createSettingsModal({
               <div class="rm-sp-row">
                 <div class="rm-sp-row-text">
                   <span class="rm-sp-row-title">① 대화 중 자동 선곡 모델</span>
-                  <span class="rm-sp-row-desc">1순위 추천: <strong>OpenRouter · Jev (선곡 전용)</strong> · 2순위 추천: <strong>내장 보조 모델 (기본)</strong></span>
+                  <span class="rm-sp-row-desc">1순위 추천: <strong>Gemini Decision 2 (AIS / OpenRouter · 선곡 전용)</strong> · 대안: <strong>OpenRouter · Jev</strong> · 무키 기본: <strong>내장 보조 모델</strong></span>
                 </div>
                 <div class="rm-sp-row-ctrl">
                   <select id="rm-adv-role-auto" class="rm-sp-select" aria-label="대화 중 자동 선곡 모델">
@@ -936,7 +943,7 @@ function createSettingsModal({
               <div class="rm-sp-row">
                 <div class="rm-sp-row-text">
                   <span class="rm-sp-row-title">② 제작자 스튜디오 · AI 곡 추천 모델</span>
-                  <span class="rm-sp-row-desc">봇 설명·장르로 어울리는 곡을 추천할 모델입니다. (※ Jev는 선곡 전용이라 제외되며 내장 보조/메인 또는 일반 생성 AI 선택)</span>
+                  <span class="rm-sp-row-desc">봇 설명·장르로 어울리는 곡을 추천할 모델입니다. (※ Decision 전용 모델은 제외되며 내장 보조/메인 또는 일반 생성 AI 선택)</span>
                 </div>
                 <div class="rm-sp-row-ctrl">
                   <select id="rm-adv-role-rec" class="rm-sp-select" aria-label="제작자 스튜디오 AI 곡 추천 모델">
@@ -948,7 +955,7 @@ function createSettingsModal({
               <div class="rm-sp-row">
                 <div class="rm-sp-row-text">
                   <span class="rm-sp-row-title">③ 제작자 스튜디오 · AI 자동 태그 모델</span>
-                  <span class="rm-sp-row-desc">곡의 분위기 태그와 재생 설명을 자동 작성할 모델입니다. (※ Jev는 선곡 전용이라 제외되며 일반 생성 AI 선택)</span>
+                  <span class="rm-sp-row-desc">곡의 분위기 태그와 재생 설명을 자동 작성할 모델입니다. (※ Decision 전용 모델은 제외되며 일반 생성 AI 선택)</span>
                 </div>
                 <div class="rm-sp-row-ctrl">
                   <select id="rm-adv-role-tag" class="rm-sp-select" aria-label="제작자 스튜디오 AI 자동 태그 모델">
@@ -1459,8 +1466,17 @@ function createSettingsModal({
           if (newKey) {
             await storage.updateAuth((prev) => {
               const nextKeys = { ...(prev.externalKeys || {}), [pid]: newKey };
-              if (pid === 'openrouter_jev' && !nextKeys.openrouter) nextKeys.openrouter = newKey;
-              if (pid === 'openrouter' && !nextKeys.openrouter_jev) nextKeys.openrouter_jev = newKey;
+              if (pid === 'gemini_decision' && !nextKeys.gemini) nextKeys.gemini = newKey;
+              if (pid === 'gemini' && !nextKeys.gemini_decision) nextKeys.gemini_decision = newKey;
+              if (
+                pid === 'openrouter_gemini_decision' ||
+                pid === 'openrouter_jev' ||
+                pid === 'openrouter'
+              ) {
+                if (!nextKeys.openrouter_gemini_decision) nextKeys.openrouter_gemini_decision = newKey;
+                if (!nextKeys.openrouter_jev) nextKeys.openrouter_jev = newKey;
+                if (!nextKeys.openrouter) nextKeys.openrouter = newKey;
+              }
               return { ...prev, externalKeys: nextKeys };
             });
           }
@@ -1479,8 +1495,19 @@ function createSettingsModal({
           const meta = getProviderMeta(pid);
           await storage.updateAuth((prev) => {
             const nextKeys = { ...(prev.externalKeys || {}), [pid]: '' };
-            if (pid === 'openrouter_jev') nextKeys.openrouter = '';
-            if (pid === 'openrouter') nextKeys.openrouter_jev = '';
+            if (pid === 'gemini_decision' || pid === 'gemini') {
+              nextKeys.gemini_decision = '';
+              nextKeys.gemini = '';
+            }
+            if (
+              pid === 'openrouter_gemini_decision' ||
+              pid === 'openrouter_jev' ||
+              pid === 'openrouter'
+            ) {
+              nextKeys.openrouter_gemini_decision = '';
+              nextKeys.openrouter_jev = '';
+              nextKeys.openrouter = '';
+            }
             return { ...prev, externalKeys: nextKeys, externalLlm: { apiKey: '' } };
           });
           await notifyConfig();
@@ -1802,7 +1829,7 @@ function createSettingsModal({
           await notifyConfig();
           await render({
             type: 'ok',
-            message: `"${saved.sourceName}" (${saved.total}곡)을 기본 오토 DJ로 지정했습니다!${saved.untaggedCount > 0 ? ` 이제 [✨ AI 1회 분위기 태깅]을 눌러 두시면 Jev 선곡 정확도가 크게 올라갑니다.` : ''}`
+            message: `"${saved.sourceName}" (${saved.total}곡)을 기본 오토 DJ로 지정했습니다!${saved.untaggedCount > 0 ? ` 이제 [✨ AI 1회 분위기 태깅]을 눌러 두시면 선곡 정확도가 크게 올라갑니다.` : ''}`
           });
         } catch (err) {
           setBanner(doc, 'error', formatErr(err, '오토 DJ 플레이리스트 저장 실패'));

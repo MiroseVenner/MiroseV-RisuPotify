@@ -18,6 +18,8 @@ const VALID_MINI_POSITIONS = new Set(['top-right', 'bottom-left', 'bottom-right'
 const VALID_THEME_MODES = new Set(['spotify', 'briar', 'lily', 'bw']);
 
 const DEFAULT_LLM_PROVIDERS = Object.freeze({
+  gemini_decision: Object.freeze({ model: 'gemini-decision-2' }),
+  openrouter_gemini_decision: Object.freeze({ model: 'google/gemini-decision-2' }),
   openrouter_jev: Object.freeze({ model: 'typesafe/jev-latest' }),
   openai: Object.freeze({ model: 'gpt-4o-mini' }),
   gemini: Object.freeze({ model: 'gemini-2.0-flash' }),
@@ -64,6 +66,8 @@ const DEFAULT_CONFIG = Object.freeze({
 });
 
 const DEFAULT_EXTERNAL_KEYS = Object.freeze({
+  gemini_decision: '',
+  openrouter_gemini_decision: '',
   openrouter_jev: '',
   openai: '',
   gemini: '',
@@ -106,6 +110,11 @@ function normalizeString(val, fallback = '') {
 
 function normalizeLlmProviders(rawProviders, legacyAuxProvider, legacyAuxEndpoint, legacyAuxModel) {
   const p = rawProviders && typeof rawProviders === 'object' ? rawProviders : {};
+  const geminiDecision = p.gemini_decision && typeof p.gemini_decision === 'object' ? p.gemini_decision : {};
+  const openrouterGeminiDecision =
+    p.openrouter_gemini_decision && typeof p.openrouter_gemini_decision === 'object'
+      ? p.openrouter_gemini_decision
+      : {};
   const openrouterJev = p.openrouter_jev && typeof p.openrouter_jev === 'object' ? p.openrouter_jev : {};
   const openai = p.openai && typeof p.openai === 'object' ? p.openai : {};
   const gemini = p.gemini && typeof p.gemini === 'object' ? p.gemini : {};
@@ -115,6 +124,14 @@ function normalizeLlmProviders(rawProviders, legacyAuxProvider, legacyAuxEndpoin
   const custom = p.custom && typeof p.custom === 'object' ? p.custom : {};
 
   const out = {
+    gemini_decision: {
+      model: normalizeString(geminiDecision.model, '') || DEFAULT_LLM_PROVIDERS.gemini_decision.model
+    },
+    openrouter_gemini_decision: {
+      model:
+        normalizeString(openrouterGeminiDecision.model, '') ||
+        DEFAULT_LLM_PROVIDERS.openrouter_gemini_decision.model
+    },
     openrouter_jev: {
       model: normalizeString(openrouterJev.model, '') || DEFAULT_LLM_PROVIDERS.openrouter_jev.model
     },
@@ -319,6 +336,8 @@ function normalizeAuth(raw) {
   const legacyKey = normalizeString(ext.apiKey, '');
 
   const externalKeys = {
+    gemini_decision: normalizeString(rawKeys.gemini_decision, ''),
+    openrouter_gemini_decision: normalizeString(rawKeys.openrouter_gemini_decision, ''),
     openrouter_jev: normalizeString(rawKeys.openrouter_jev, ''),
     openai: normalizeString(rawKeys.openai, ''),
     gemini: normalizeString(rawKeys.gemini, ''),

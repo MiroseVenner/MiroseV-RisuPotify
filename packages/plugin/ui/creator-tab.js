@@ -793,7 +793,7 @@ function createCreatorTab({
     const quotaSummary = summarizeCatalogQuotas(draft.tracks);
     const quotaNotes = [];
     if (quotaSummary.overJev250) {
-      quotaNotes.push(`총 ${quotaSummary.total}곡 — 보조·외부 생성 모델은 최대 500곡 전수 선곡, Jev는 250곡 초과 시 스마트 균형 로컬 필터로 250곡 압축 후 1회 판정`);
+      quotaNotes.push(`총 ${quotaSummary.total}곡 — 보조·외부 생성 모델은 최대 500곡 전수 선곡, Decision 모델(Gemini Decision 2 · Jev)은 250곡 초과 시 스마트 균형 로컬 필터로 250곡 압축 후 1회 판정`);
     }
     if (quotaSummary.distinctCharCount >= 2 && quotaSummary.overCharList.length > 0) {
       const charText = quotaSummary.overCharList.slice(0, 3).map((x) => `${x.name}(${x.count}곡)`).join(', ');

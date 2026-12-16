@@ -1,14 +1,14 @@
 //@name risupotify
-//@display-name RisuPotify v0.3.2 by MiroseV
+//@display-name RisuPotify v0.3.3 by MiroseV
 //@api 3.0
-//@version 0.3.2
+//@version 0.3.3
 //@update-url https://raw.githubusercontent.com/MiroseVenner/MiroseV-RisuPotify/main/dist/risupotify.js
 //@link https://github.com/MiroseVenner/MiroseV-RisuPotify MiroseV GitHub
 //@link https://github.com/MiroseVenner/ MiroseV
 //@description 공식 RisuAI · PocketRisu 전용 Spotify 연동 AI 배경음악 플러그인 (비공식 포크 미지원)
 
 /*
- * RisuPotify v0.3.2 by MiroseV
+ * RisuPotify v0.3.3 by MiroseV
  * Author: MiroseV
  * License: GNU AGPL-3.0 (https://www.gnu.org/licenses/agpl-3.0.html)
  * GitHub: https://github.com/MiroseVenner/MiroseV-RisuPotify
@@ -4590,6 +4590,8 @@
     const VALID_THEME_MODES = new Set(['spotify', 'briar', 'lily', 'bw']);
 
     const DEFAULT_LLM_PROVIDERS = Object.freeze({
+      gemini_decision: Object.freeze({ model: 'gemini-decision-2' }),
+      openrouter_gemini_decision: Object.freeze({ model: 'google/gemini-decision-2' }),
       openrouter_jev: Object.freeze({ model: 'typesafe/jev-latest' }),
       openai: Object.freeze({ model: 'gpt-4o-mini' }),
       gemini: Object.freeze({ model: 'gemini-2.0-flash' }),
@@ -4636,6 +4638,8 @@
     });
 
     const DEFAULT_EXTERNAL_KEYS = Object.freeze({
+      gemini_decision: '',
+      openrouter_gemini_decision: '',
       openrouter_jev: '',
       openai: '',
       gemini: '',
@@ -4678,6 +4682,11 @@
 
     function normalizeLlmProviders(rawProviders, legacyAuxProvider, legacyAuxEndpoint, legacyAuxModel) {
       const p = rawProviders && typeof rawProviders === 'object' ? rawProviders : {};
+      const geminiDecision = p.gemini_decision && typeof p.gemini_decision === 'object' ? p.gemini_decision : {};
+      const openrouterGeminiDecision =
+        p.openrouter_gemini_decision && typeof p.openrouter_gemini_decision === 'object'
+          ? p.openrouter_gemini_decision
+          : {};
       const openrouterJev = p.openrouter_jev && typeof p.openrouter_jev === 'object' ? p.openrouter_jev : {};
       const openai = p.openai && typeof p.openai === 'object' ? p.openai : {};
       const gemini = p.gemini && typeof p.gemini === 'object' ? p.gemini : {};
@@ -4687,6 +4696,14 @@
       const custom = p.custom && typeof p.custom === 'object' ? p.custom : {};
 
       const out = {
+        gemini_decision: {
+          model: normalizeString(geminiDecision.model, '') || DEFAULT_LLM_PROVIDERS.gemini_decision.model
+        },
+        openrouter_gemini_decision: {
+          model:
+            normalizeString(openrouterGeminiDecision.model, '') ||
+            DEFAULT_LLM_PROVIDERS.openrouter_gemini_decision.model
+        },
         openrouter_jev: {
           model: normalizeString(openrouterJev.model, '') || DEFAULT_LLM_PROVIDERS.openrouter_jev.model
         },
@@ -4891,6 +4908,8 @@
       const legacyKey = normalizeString(ext.apiKey, '');
 
       const externalKeys = {
+        gemini_decision: normalizeString(rawKeys.gemini_decision, ''),
+        openrouter_gemini_decision: normalizeString(rawKeys.openrouter_gemini_decision, ''),
         openrouter_jev: normalizeString(rawKeys.openrouter_jev, ''),
         openai: normalizeString(rawKeys.openai, ''),
         gemini: normalizeString(rawKeys.gemini, ''),
@@ -7020,7 +7039,8 @@
       extractResultString,
       hasUnclosedThinkingBlock,
       stripThinkingBlocks,
-      callOpenRouterJevDecision,
+      isDecisionOnlyProvider,
+      callDecisionModelSelection,
       callLlmByProvider,
       getProviderLabel,
       getTrackSelectionCap,
@@ -7252,8 +7272,9 @@
               : config.auxProvider || 'host';
 
           let parsed;
-          if (provider === 'openrouter_jev') {
-            const jevRes = await callOpenRouterJevDecision({
+          if (isDecisionOnlyProvider(provider)) {
+            const decisionRes = await callDecisionModelSelection({
+              providerId: provider,
               hostAdapter,
               config,
               auth,
@@ -7263,7 +7284,7 @@
               catalogTracks,
               activePersona
             });
-            parsed = { ok: true, decision: jevRes.decision };
+            parsed = { ok: true, decision: decisionRes.decision };
           } else {
             const selectionCap = getTrackSelectionCap(provider);
             const messages = buildAuxMessages({
@@ -7641,7 +7662,7 @@
     const LLM_PROVIDERS = Object.freeze({
       host: Object.freeze({
         id: 'host',
-        label: '내장 보조 모델 (2순위 추천 · 기본)',
+        label: '내장 보조 모델 (무키 추천 · 기본)',
         shortLabel: '내장 보조 모델',
         isExternal: false,
         isDecisionOnly: false,
@@ -7651,9 +7672,34 @@
         placeholderModel: '',
         keyLabel: ''
       }),
+      gemini_decision: Object.freeze({
+        id: 'gemini_decision',
+        label: 'Google AI Studio · Gemini Decision 2 (1순위 추천 · 선곡 전용)',
+        shortLabel: 'AIS · Gemini Decision 2',
+        isExternal: true,
+        isDecisionOnly: true,
+        editableEndpoint: false,
+        fixedEndpoint: 'https://generativelanguage.googleapis.com/v1beta/decisions',
+        defaultModel: 'gemini-decision-2',
+        placeholderModel: 'gemini-decision-2',
+        keyLabel: 'Google AI Studio API 키 (Gemini / Decision 2 공용)'
+      }),
+      openrouter_gemini_decision: Object.freeze({
+        id: 'openrouter_gemini_decision',
+        label: 'OpenRouter · Gemini Decision 2 (1순위 추천 · 선곡 전용)',
+        shortLabel: 'OR · Gemini Decision 2',
+        isExternal: true,
+        isDecisionOnly: true,
+        editableEndpoint: false,
+        fixedEndpoint: 'https://openrouter.ai/api/v1/decisions',
+        fallbackEndpoint: 'https://openrouter.ai/api/alpha/decisions',
+        defaultModel: 'google/gemini-decision-2',
+        placeholderModel: 'google/gemini-decision-2',
+        keyLabel: 'OpenRouter API 키 (Gemini Decision 2 / Jev / OpenRouter 공용)'
+      }),
       openrouter_jev: Object.freeze({
         id: 'openrouter_jev',
-        label: 'OpenRouter · Jev (1순위 추천 · 선곡 전용)',
+        label: 'OpenRouter · Jev (대안 추천 · 선곡 전용)',
         shortLabel: 'OpenRouter · Jev',
         isExternal: true,
         isDecisionOnly: true,
@@ -7661,7 +7707,7 @@
         fixedEndpoint: 'https://openrouter.ai/api/alpha/decisions',
         defaultModel: 'typesafe/jev-latest',
         placeholderModel: 'typesafe/jev-latest',
-        keyLabel: 'OpenRouter API 키 (Jev / OpenRouter 공용)'
+        keyLabel: 'OpenRouter API 키 (Gemini Decision 2 / Jev / OpenRouter 공용)'
       }),
       host_main: Object.freeze({
         id: 'host_main',
@@ -7767,6 +7813,8 @@
     });
 
     const EXTERNAL_PROVIDER_IDS = Object.freeze([
+      'gemini_decision',
+      'openrouter_gemini_decision',
       'openrouter_jev',
       'openai',
       'gemini',
@@ -7777,6 +7825,8 @@
     ]);
 
     const AUTO_SELECT_MODEL_IDS = Object.freeze([
+      'gemini_decision',
+      'openrouter_gemini_decision',
       'openrouter_jev',
       'host',
       'main',
@@ -7799,6 +7849,10 @@
       'openrouter',
       'custom'
     ]);
+
+    function isDecisionOnlyProvider(providerId) {
+      return Boolean(LLM_PROVIDERS[providerId] && LLM_PROVIDERS[providerId].isDecisionOnly);
+    }
 
     function getProviderMeta(providerId) {
       return LLM_PROVIDERS[providerId] || LLM_PROVIDERS.host;
@@ -7880,15 +7934,27 @@
 
     function getProviderApiKey(auth, providerId) {
       if (!auth || typeof auth !== 'object') return '';
-      if (auth.externalKeys && typeof auth.externalKeys[providerId] === 'string' && auth.externalKeys[providerId].trim()) {
-        return auth.externalKeys[providerId].trim();
+      const keys = auth.externalKeys && typeof auth.externalKeys === 'object' ? auth.externalKeys : null;
+      if (keys && typeof keys[providerId] === 'string' && keys[providerId].trim()) {
+        return keys[providerId].trim();
       }
-      // OpenRouter와 OpenRouter · Jev는 동일 OpenRouter API 키를 자동 공유
-      if (providerId === 'openrouter_jev' && auth.externalKeys && typeof auth.externalKeys.openrouter === 'string' && auth.externalKeys.openrouter.trim()) {
-        return auth.externalKeys.openrouter.trim();
+      // Google AI Studio 일반 모델과 Gemini Decision 2는 동일 API 키 자동 공유
+      if (keys && (providerId === 'gemini_decision' || providerId === 'gemini')) {
+        const alt = providerId === 'gemini_decision' ? keys.gemini : keys.gemini_decision;
+        if (typeof alt === 'string' && alt.trim()) return alt.trim();
       }
-      if (providerId === 'openrouter' && auth.externalKeys && typeof auth.externalKeys.openrouter_jev === 'string' && auth.externalKeys.openrouter_jev.trim()) {
-        return auth.externalKeys.openrouter_jev.trim();
+      // OpenRouter 3종(Gemini Decision 2 / Jev / 일반 OpenRouter)은 동일 API 키 자동 공유
+      if (
+        keys &&
+        (providerId === 'openrouter_gemini_decision' ||
+          providerId === 'openrouter_jev' ||
+          providerId === 'openrouter')
+      ) {
+        for (const candidate of ['openrouter_gemini_decision', 'openrouter_jev', 'openrouter']) {
+          if (candidate !== providerId && typeof keys[candidate] === 'string' && keys[candidate].trim()) {
+            return keys[candidate].trim();
+          }
+        }
       }
       // 구버전 단일 키 폴백
       if (auth.externalLlm && typeof auth.externalLlm.apiKey === 'string' && auth.externalLlm.apiKey.trim()) {
@@ -8037,6 +8103,7 @@
     }
 
     const MODEL_TRACK_CAPS = Object.freeze({
+      DECISION: 250,
       JEV: 250,
       AUX_GENERATION: 500,
       MAIN_TAG: 15,
@@ -8046,14 +8113,14 @@
 
     function getTrackSelectionCap(providerId) {
       const pid = String(providerId || '').trim();
-      if (pid === 'openrouter_jev') return MODEL_TRACK_CAPS.JEV;
+      if (isDecisionOnlyProvider(pid)) return MODEL_TRACK_CAPS.DECISION;
       if (pid === 'main') return MODEL_TRACK_CAPS.MAIN_TAG;
       return MODEL_TRACK_CAPS.AUX_GENERATION;
     }
 
     function getTaggingBatchSpec(providerId) {
       const raw = String(providerId || '').trim();
-      const normalized = !raw || raw === 'openrouter_jev' || raw === 'main' || raw === 'manual' ? 'host' : raw;
+      const normalized = !raw || isDecisionOnlyProvider(raw) || raw === 'main' || raw === 'manual' ? 'host' : raw;
       if (normalized === 'host' || normalized === 'host_main') {
         return { providerId: normalized, batchSize: 50, maxTokens: 8192, isExternal: false };
       }
@@ -8156,7 +8223,7 @@
       return selected;
     }
 
-    function formatTrackCriteriaForJev(track) {
+    function formatTrackCriteriaForDecision(track) {
       const parts = [];
       if (track.title) parts.push(track.artist ? `${track.title} - ${track.artist}` : track.title);
       if (Array.isArray(track.characters) && track.characters.length) {
@@ -8173,19 +8240,45 @@
       return parts.join(' | ').slice(0, 260) || track.id;
     }
 
-    async function runSingleJevChoice({ hostAdapter, model, apiKey, stateText, instructions, criteria }) {
-      const headers = {
-        'Content-Type': 'application/json',
-        'X-Title': 'RisuPotify'
-      };
-      if (apiKey) {
-        headers.Authorization = `Bearer ${apiKey}`;
-      }
-      const res = await hostAdapter.nativeFetch(LLM_PROVIDERS.openrouter_jev.fixedEndpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model: String(model || '').trim() || LLM_PROVIDERS.openrouter_jev.defaultModel,
+    async function runSingleDecisionChoice({ providerId, hostAdapter, model, apiKey, stateText, instructions, criteria }) {
+      const pid = isDecisionOnlyProvider(providerId) ? providerId : 'gemini_decision';
+      const meta = LLM_PROVIDERS[pid];
+      const resolvedModel = String(model || '').trim() || meta.defaultModel;
+
+      let res;
+      if (pid === 'gemini_decision') {
+        const headers = { 'Content-Type': 'application/json' };
+        if (apiKey) {
+          headers['x-goog-api-key'] = apiKey;
+        }
+        res = await hostAdapter.nativeFetch(meta.fixedEndpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: resolvedModel,
+            input: stateText,
+            questions: {
+              bgm: {
+                type: 'choice',
+                instructions,
+                criteria
+              }
+            }
+          })
+        });
+        if (!res.ok) {
+          throw new Error(`Google AI Studio Gemini Decision 2 API 오류 (HTTP ${res.status})`);
+        }
+      } else {
+        const headers = {
+          'Content-Type': 'application/json',
+          'X-Title': 'RisuPotify'
+        };
+        if (apiKey) {
+          headers.Authorization = `Bearer ${apiKey}`;
+        }
+        const payload = JSON.stringify({
+          model: resolvedModel,
           state: stateText,
           questions: {
             bgm: {
@@ -8194,11 +8287,29 @@
               criteria
             }
           }
-        })
-      });
-      if (!res.ok) {
-        throw new Error(`OpenRouter Jev API 오류 (HTTP ${res.status})`);
+        });
+        res = await hostAdapter.nativeFetch(meta.fixedEndpoint, {
+          method: 'POST',
+          headers,
+          body: payload
+        });
+        if (
+          !res.ok &&
+          (res.status === 404 || res.status === 405) &&
+          meta.fallbackEndpoint
+        ) {
+          res = await hostAdapter.nativeFetch(meta.fallbackEndpoint, {
+            method: 'POST',
+            headers,
+            body: payload
+          });
+        }
+        if (!res.ok) {
+          const errLabel = pid === 'openrouter_jev' ? 'OpenRouter Jev' : 'OpenRouter Gemini Decision 2';
+          throw new Error(`${errLabel} API 오류 (HTTP ${res.status})`);
+        }
       }
+
       const body = res.json || {};
       const ans = (body.answers && body.answers.bgm) || body.bgm || {};
       const selected = String(ans.choice || ans.selected || '').trim();
@@ -8209,12 +8320,12 @@
     }
 
     /**
-     * OpenRouter · Jev (System One 구조화 의사결정 모델) 전용 초고속·초저가 선곡 호출
-     * - 엔드포인트: POST https://openrouter.ai/api/alpha/decisions
+     * Decisions API 전용 초고속·초저가 선곡 호출 (Gemini Decision 2 AIS / OpenRouter · OpenRouter Jev 공용)
      * - 선택지 2~255개 제약 자동 준수 (250곡 초과 시 로컬 사전 필터로 압축해 항상 단 1회만 호출)
      * - 확률 분포(probabilities) 상위 1위 곡 재생 + 2~4위 곡 자동 예약(queueTrackIds)
      */
-    async function callOpenRouterJevDecision({
+    async function callDecisionModelSelection({
+      providerId = 'gemini_decision',
       hostAdapter,
       config = {},
       auth = {},
@@ -8224,13 +8335,18 @@
       catalogTracks = [],
       activePersona = null
     }) {
-      const apiKey = getProviderApiKey(auth, 'openrouter_jev');
+      const pid = isDecisionOnlyProvider(providerId) ? providerId : 'gemini_decision';
+      const meta = LLM_PROVIDERS[pid];
+      const apiKey = getProviderApiKey(auth, pid);
       if (!apiKey) {
+        if (pid === 'gemini_decision') {
+          throw new Error('Google AI Studio API 키가 설정되지 않았습니다. [고급 설정]에서 Google AI Studio API 키를 입력해 주세요.');
+        }
         throw new Error('OpenRouter API 키가 설정되지 않았습니다. [고급 설정]에서 OpenRouter API 키를 입력해 주세요.');
       }
 
-      const pCfg = (config && config.llmProviders && config.llmProviders.openrouter_jev) || {};
-      const model = String(pCfg.model || '').trim() || LLM_PROVIDERS.openrouter_jev.defaultModel;
+      const pCfg = (config && config.llmProviders && config.llmProviders[pid]) || {};
+      const model = String(pCfg.model || '').trim() || meta.defaultModel;
 
       const recentLimit = Math.min(10, Math.max(2, Number(config.recentTurns) || 4));
       const trimmedRecent = recentMessages.slice(-recentLimit).map((m, idx) => {
@@ -8290,8 +8406,8 @@
 
       const instructions = `롤플레잉 대화의 가장 최근 장면에 가장 어울리는 배경음악을 하나 고르세요. ${priorityRule} ${keepRule}${diversityRule}`;
 
-      // Jev choice 상한: 2~255개. 250곡 초과 시 다중 API 호출 없이 스마트 균형 로컬 필터로 압축해 항상 1회만 호출
-      const MAX_TRACKS_PER_CALL = getTrackSelectionCap('openrouter_jev');
+      // Decisions API choice 상한: 2~255개. 250곡 초과 시 다중 API 호출 없이 스마트 균형 로컬 필터로 압축해 항상 1회만 호출
+      const MAX_TRACKS_PER_CALL = getTrackSelectionCap(pid);
       const finalists = selectTopTracksLocally(
         validTracks,
         stateText,
@@ -8302,16 +8418,17 @@
 
       const finalCriteria = {};
       for (const tr of finalists) {
-        finalCriteria[tr.id] = formatTrackCriteriaForJev(tr);
+        finalCriteria[tr.id] = formatTrackCriteriaForDecision(tr);
       }
       if (currentTrack && currentTrack.id) {
         finalCriteria.__keep__ = `현재 재생 중인 곡(${currentTrack.title || currentTrack.id})을 그대로 유지`;
       } else if (Object.keys(finalCriteria).length < 2) {
-        // 1곡 카탈로그 시 Jev 최소 2선택지 제약 충족
+        // 1곡 카탈로그 시 Decisions API 최소 2선택지 제약 충족
         finalCriteria.__keep__ = '지금은 배경음악을 바꾸거나 재생하지 않고 현재 상태 유지';
       }
 
-      const finalRes = await runSingleJevChoice({
+      const finalRes = await runSingleDecisionChoice({
+        providerId: pid,
         hostAdapter,
         model,
         apiKey,
@@ -8322,6 +8439,7 @@
 
       const confPct = Math.round(Math.max(0, Math.min(1, finalRes.confidence)) * 100);
       const selected = finalRes.selected;
+      const modelTag = pid === 'openrouter_jev' ? 'Jev' : 'Gemini Decision 2';
 
       if (!selected || selected === '__keep__') {
         return {
@@ -8329,7 +8447,7 @@
             action: 'keep',
             trackId: '',
             queueTrackIds: [],
-            reason: `Jev 판정: 현재 곡 유지${confPct ? ` (신뢰도 ${confPct}%)` : ''}`
+            reason: `${modelTag} 판정: 현재 곡 유지${confPct ? ` (신뢰도 ${confPct}%)` : ''}`
           },
           confidence: finalRes.confidence
         };
@@ -8348,10 +8466,14 @@
           action: 'play',
           trackId: selected,
           queueTrackIds,
-          reason: `Jev 초고속 선곡${confPct ? ` (적합도 ${confPct}%)` : ''}`
+          reason: `${modelTag} 초고속 선곡${confPct ? ` (적합도 ${confPct}%)` : ''}`
         },
         confidence: finalRes.confidence
       };
+    }
+
+    async function callOpenRouterJevDecision(args = {}) {
+      return callDecisionModelSelection({ ...args, providerId: 'openrouter_jev' });
     }
 
     /**
@@ -8367,8 +8489,8 @@
       hostAdapter
     }) {
       const pid = LLM_PROVIDERS[providerId] ? providerId : 'host';
-      if (pid === 'openrouter_jev') {
-        throw new Error('OpenRouter · Jev는 대화 중 자동 선곡 전용 모델입니다. 제작자 스튜디오에서는 내장 보조/메인 모델 또는 일반 생성 AI를 선택해 주세요.');
+      if (isDecisionOnlyProvider(pid)) {
+        throw new Error(`${getProviderMeta(pid).shortLabel}은(는) 대화 중 자동 선곡 전용 모델입니다. 제작자 스튜디오에서는 내장 보조/메인 모델 또는 일반 생성 AI를 선택해 주세요.`);
       }
       if (pid === 'host' || pid === 'main' || pid === 'manual') {
         return callHostLlm(hostAdapter.getApi(), messages, { useMainModel: false });
@@ -8481,6 +8603,7 @@
       CREATOR_MODEL_IDS,
       getProviderMeta,
       getProviderLabel,
+      isDecisionOnlyProvider,
       getTrackSelectionCap,
       getTaggingBatchSpec,
       selectTopTracksLocally,
@@ -8491,6 +8614,7 @@
       callHostLlm,
       getProviderApiKey,
       hasProviderApiKey,
+      callDecisionModelSelection,
       callOpenRouterJevDecision,
       callLlmByProvider
     };
@@ -9173,9 +9297,19 @@
      * 공식 지원 호스트: RisuAI (kwaroran/RisuAI), PocketRisu (PocketRisu/PocketRisu) 전용
      */
 
-    const PLUGIN_VERSION = '0.3.2';
+    const PLUGIN_VERSION = '0.3.3';
 
     const RELEASE_CHANGELOG = Object.freeze([
+      Object.freeze({
+        version: '0.3.3',
+        tag: '알파',
+        title: 'v0.3.3 알파 — Gemini Decision 2 (Google AI Studio · OpenRouter) 1순위 선곡 지원',
+        items: Object.freeze([
+          'Gemini Decision 2 정식 지원 (1순위 추천 · 선곡 전용): Google AI Studio(/v1beta/decisions, 무료 프로토타이핑 티어 · $0.10/1M 입력 · 출력 토큰 0 · 120~170ms)와 OpenRouter(google/gemini-decision-2, /api/v1/decisions · 404/405 시 alpha 자동 폴백) 2종 공급자를 추가했습니다.',
+          '확률 분포 기반 초고속 1회 선곡 + 자동 대기열 예약: 기존 Jev와 동일한 2~255 선택지 제약(최대 250곡 무손실 1회 판정 · 초과 시 50곡 스마트 균형 필터)을 공용 Decisions 엔진으로 통합해 1위 곡 재생과 2~4위 곡 자동 예약을 환각 0%로 수행합니다.',
+          'API 키 자동 공유 & 설정·마법사·미니 플레이어 UI 개편: Google AI Studio 일반 모델 ↔ Decision 2 간 키 자동 공유, OpenRouter 3종(Gemini Decision 2 · Jev · 일반) 간 키 자동 공유를 적용하고 3단계 마법사·고급 설정·미니 플레이어 선택 순위를 갱신했습니다. (기존 OpenRouter Jev 설정은 그대로 유지됩니다.)'
+        ])
+      }),
       Object.freeze({
         version: '0.3.2',
         tag: '알파',
@@ -10181,7 +10315,7 @@
         const quotaSummary = summarizeCatalogQuotas(draft.tracks);
         const quotaNotes = [];
         if (quotaSummary.overJev250) {
-          quotaNotes.push(`총 ${quotaSummary.total}곡 — 보조·외부 생성 모델은 최대 500곡 전수 선곡, Jev는 250곡 초과 시 스마트 균형 로컬 필터로 250곡 압축 후 1회 판정`);
+          quotaNotes.push(`총 ${quotaSummary.total}곡 — 보조·외부 생성 모델은 최대 500곡 전수 선곡, Decision 모델(Gemini Decision 2 · Jev)은 250곡 초과 시 스마트 균형 로컬 필터로 250곡 압축 후 1회 판정`);
         }
         if (quotaSummary.distinctCharCount >= 2 && quotaSummary.overCharList.length > 0) {
           const charText = quotaSummary.overCharList.slice(0, 3).map((x) => `${x.name}(${x.count}곡)`).join(', ');
@@ -13503,7 +13637,14 @@
             const llmBtns = await runChunked(AUTO_SELECT_MODEL_IDS, 8, (pid) => {
               const meta = getProviderMeta(pid);
               const isCur = pid === activeLlmId;
-              const rankTag = pid === 'openrouter_jev' ? ' ★1순위' : pid === 'host' ? ' (2순위)' : '';
+              const rankTag =
+                pid === 'gemini_decision' || pid === 'openrouter_gemini_decision'
+                  ? ' ★1순위'
+                  : pid === 'openrouter_jev'
+                    ? ' (대안)'
+                    : pid === 'host'
+                      ? ' (무키 기본)'
+                      : '';
               const keyNote = meta.isExternal
                 ? hasProviderApiKey(auth, pid)
                   ? ' · 키 있음'
@@ -13940,8 +14081,12 @@
             </details>
           `;
         } else {
-          const hasOrKey = hasProviderApiKey(auth, 'openrouter_jev');
+          const hasGeminiKey = hasProviderApiKey(auth, 'gemini_decision');
+          const hasOrKey = hasProviderApiKey(auth, 'openrouter_gemini_decision');
+          const isGeminiDec = config.autoSelectModel === 'gemini_decision';
+          const isOrGeminiDec = config.autoSelectModel === 'openrouter_gemini_decision';
           const isJev = config.autoSelectModel === 'openrouter_jev';
+          const isOrDecision = isOrGeminiDec || isJev;
           const isHost = config.autoSelectModel === 'host';
           bodyHtml = `
             <section class="rm-card">
@@ -13949,18 +14094,33 @@
               <div class="rm-field">
                 <label>대화 중 자동 선곡 모델 (권장 순위)</label>
                 <div class="rm-hint">
-                  <strong>1순위 추천: OpenRouter · Jev</strong> (초고속·초저가 선곡 전용 모델, 환각 0%) ·
-                  <strong>2순위 추천: 내장 보조 모델</strong> (별도 API 키 없이 바로 시작 · 기본값)
+                  <strong>1순위 추천: Gemini Decision 2</strong> (AIS 무료 티어 · OpenRouter 지원, 출력 토큰 0 · 120~170ms · 환각 0%) ·
+                  <strong>대안: OpenRouter · Jev</strong> ·
+                  <strong>무키 기본: 내장 보조 모델</strong> (별도 API 키 없이 바로 시작)
                 </div>
                 <div class="rm-row">
-                  <button type="button" class="rm-btn ${isJev ? 'active' : ''}" data-rm-auto-model="openrouter_jev">★ OpenRouter · Jev (1순위 추천 · 선곡 전용)</button>
-                  <button type="button" class="rm-btn ${isHost ? 'active' : ''}" data-rm-auto-model="host">내장 보조 모델 (2순위 추천 · 기본)</button>
+                  <button type="button" class="rm-btn ${isGeminiDec ? 'active' : ''}" data-rm-auto-model="gemini_decision">★ AIS · Gemini Decision 2 (1순위 · 무료 티어)</button>
+                  <button type="button" class="rm-btn ${isOrGeminiDec ? 'active' : ''}" data-rm-auto-model="openrouter_gemini_decision">★ OR · Gemini Decision 2 (1순위 · OpenRouter)</button>
+                  <button type="button" class="rm-btn ${isJev ? 'active' : ''}" data-rm-auto-model="openrouter_jev">OpenRouter · Jev (대안 · 선곡 전용)</button>
+                  <button type="button" class="rm-btn ${isHost ? 'active' : ''}" data-rm-auto-model="host">내장 보조 모델 (키 없이 시작 · 기본)</button>
                   <button type="button" class="rm-btn ${config.autoSelectModel === 'main' ? 'active' : ''}" data-rm-auto-model="main">메인 모델 (내부 BGM 태그)</button>
                   <button type="button" class="rm-btn ${config.autoSelectModel === 'manual' ? 'active' : ''}" data-rm-auto-model="manual">직접 선곡만 사용</button>
                 </div>
-                ${isJev ? `
+                ${isGeminiDec ? `
                   <div class="rm-guide" style="margin-top:6px;">
-                    <div><strong>Jev는 대화 중 자동 선곡 전용 모델입니다.</strong> 제작자 스튜디오의 AI 곡 추천·자동 태그는 내장 보조 모델을 그대로 사용합니다.</div>
+                    <div><strong>Gemini Decision 2는 대화 중 자동 선곡 전용 모델입니다.</strong> Google AI Studio 키만 입력하면 초고속(120~170ms)·출력 토큰 0으로 선곡합니다. 제작자 스튜디오의 AI 곡 추천·자동 태그는 내장 보조 모델을 그대로 사용합니다.</div>
+                    <div class="rm-field" style="margin-top:8px;">
+                      <label for="rm-wiz-gemini-key">Google AI Studio API 키 (${hasGeminiKey ? '현재 저장됨 · 변경할 때만 입력' : '미설정 — 입력 후 저장'})</label>
+                      <input id="rm-wiz-gemini-key" class="rm-input" type="password" autocomplete="off" value="" placeholder="AIza...">
+                    </div>
+                    <div class="rm-row" style="margin-top:6px;">
+                      <button type="button" class="rm-btn primary" id="rm-wiz-save-gemini-key">Google AI Studio 키 저장</button>
+                    </div>
+                  </div>
+                ` : ''}
+                ${isOrDecision ? `
+                  <div class="rm-guide" style="margin-top:6px;">
+                    <div><strong>${isOrGeminiDec ? 'OpenRouter · Gemini Decision 2' : 'OpenRouter · Jev'}는 대화 중 자동 선곡 전용 모델입니다.</strong> 제작자 스튜디오의 AI 곡 추천·자동 태그는 내장 보조 모델을 그대로 사용합니다.</div>
                     <div class="rm-field" style="margin-top:8px;">
                       <label for="rm-wiz-or-key">OpenRouter API 키 (${hasOrKey ? '현재 저장됨 · 변경할 때만 입력' : '미설정 — 입력 후 저장'})</label>
                       <input id="rm-wiz-or-key" class="rm-input" type="password" autocomplete="off" value="" placeholder="sk-or-v1-...">
@@ -14420,6 +14580,25 @@
             await render();
           };
         }
+        const saveGeminiKeyBtn = byId('rm-wiz-save-gemini-key');
+        if (saveGeminiKeyBtn) {
+          saveGeminiKeyBtn.onclick = async () => {
+            const keyVal = (byId('rm-wiz-gemini-key')?.value || '').trim();
+            if (!keyVal) {
+              setBanner(doc, 'warn', 'Google AI Studio API 키를 입력한 뒤 저장을 눌러 주세요.');
+              return;
+            }
+            await storage.updateAuth((prev) => ({
+              ...prev,
+              externalKeys: {
+                ...(prev.externalKeys || {}),
+                gemini_decision: keyVal,
+                gemini: (prev.externalKeys && prev.externalKeys.gemini) || keyVal
+              }
+            }));
+            await render({ type: 'ok', message: 'Google AI Studio API 키를 안전 영역에 저장했습니다! 이제 Gemini Decision 2로 초고속 자동 선곡을 사용할 수 있습니다.' });
+          };
+        }
         const saveOrKeyBtn = byId('rm-wiz-save-or-key');
         if (saveOrKeyBtn) {
           saveOrKeyBtn.onclick = async () => {
@@ -14432,11 +14611,12 @@
               ...prev,
               externalKeys: {
                 ...(prev.externalKeys || {}),
+                openrouter_gemini_decision: keyVal,
                 openrouter_jev: keyVal,
                 openrouter: (prev.externalKeys && prev.externalKeys.openrouter) || keyVal
               }
             }));
-            await render({ type: 'ok', message: 'OpenRouter API 키를 안전 영역에 저장했습니다! 이제 Jev로 초고속 자동 선곡을 사용할 수 있습니다.' });
+            await render({ type: 'ok', message: 'OpenRouter API 키를 안전 영역에 저장했습니다! 이제 초고속 자동 선곡을 사용할 수 있습니다.' });
           };
         }
         for (const btn of doc.querySelectorAll('[data-rm-pos]')) {
@@ -14508,6 +14688,7 @@
       CREATOR_MODEL_IDS,
       getProviderMeta,
       getProviderLabel,
+      isDecisionOnlyProvider,
       resolveProviderEndpoint,
       hasProviderApiKey
     } = require('../engine/llm-client.js');
@@ -14614,7 +14795,7 @@
       let autoDjPlaylists = [];
       let lastTrackInput = '';
       let activeTab = 'general'; // 'general' | 'advanced' | 'creator' | 'logs'
-      let editingProvider = 'openrouter_jev'; // 고급 설정 최상단 외부 모델 편집 대상 (1순위 추천 Jev 우선 표시)
+      let editingProvider = 'gemini_decision'; // 고급 설정 최상단 외부 모델 편집 대상 (1순위 추천 AIS Gemini Decision 2 우선 표시)
       let catalogModalOpen = false;
       let changelogModalOpen = false;
       let toastHideTimer = null;
@@ -14791,7 +14972,7 @@
                 <label>빠른 로어북 문법 예시 (항상 활성화 OFF · 키: __risupotify_music_list__)</label>
                 <pre class="rm-log-box">${escapeHtml(sampleSyntax)}</pre>
               </div>
-              <p class="rm-hint">Spotify 연결·오토 DJ·화면 테마는 ‘일반 설정’ 탭, AI 선곡 모델(1순위 Jev · 2순위 내장 보조)은 ‘고급 설정’ 탭, 로어북 편집은 ‘제작자 스튜디오’ 탭, 문제 제보는 ‘진단 로그’ 탭에서 확인할 수 있습니다.</p>
+              <p class="rm-hint">Spotify 연결·오토 DJ·화면 테마는 ‘일반 설정’ 탭, AI 선곡 모델(1순위 Gemini Decision 2 · 대안 Jev · 무키 내장 보조)은 ‘고급 설정’ 탭, 로어북 편집은 ‘제작자 스튜디오’ 탭, 문제 제보는 ‘진단 로그’ 탭에서 확인할 수 있습니다.</p>
             </div>
             <footer class="rm-submodal-foot">
               <span class="rm-hint">이 버전에서는 다시 자동으로 뜨지 않습니다.</span>
@@ -15099,7 +15280,7 @@
                 <div class="rm-sp-inset">
                   <div class="rm-sp-row-text">
                     <span class="rm-sp-row-title" id="rm-set-autodj-summary">${autoDjStatus.configured ? `${escapeHtml(autoDjStatus.sourceName)} · 총 ${autoDjStatus.total}곡 (AI 분위기 태그 ${autoDjStatus.taggedCount}/${autoDjStatus.total}곡)` : '기본 오토 DJ 미설정'}</span>
-                    <span class="rm-sp-row-desc">최대 500곡을 50곡씩 시간차로 불러옵니다. 최초 1회 [AI 분위기 태깅]을 돌려 캐시해 두면(외부 AI 100곡 · 내장 모델 50곡 단위 연속 처리), 이후 대화에서는 Jev(최대 250곡 무손실 · 초과 시 균형 필터)와 보조 모델(최대 500곡)이 내 노래 분위기를 정확히 읽고 선곡합니다.</span>
+                    <span class="rm-sp-row-desc">최대 500곡을 50곡씩 시간차로 불러옵니다. 최초 1회 [AI 분위기 태깅]을 돌려 캐시해 두면(외부 AI 100곡 · 내장 모델 50곡 단위 연속 처리), 이후 대화에서는 Decision 모델(Gemini Decision 2 · Jev, 최대 250곡 무손실 · 초과 시 균형 필터)과 보조 모델(최대 500곡)이 내 노래 분위기를 정확히 읽고 선곡합니다.</span>
                   </div>
                   <div class="rm-row">
                     <button type="button" class="rm-sp-outline-btn" id="rm-set-autodj-load-pl">내 플레이리스트에서 선택</button>
@@ -15132,7 +15313,7 @@
                 <div class="rm-sp-row">
                   <div class="rm-sp-row-text">
                     <span class="rm-sp-row-title">현재 자동 선곡 모델</span>
-                    <span class="rm-sp-row-desc">적용 중: <strong>${escapeHtml(getProviderLabel(config.autoSelectModel))}</strong> · 1순위 추천: <strong>OpenRouter · Jev (선곡 전용)</strong> / 2순위 추천: <strong>내장 보조 모델</strong></span>
+                    <span class="rm-sp-row-desc">적용 중: <strong>${escapeHtml(getProviderLabel(config.autoSelectModel))}</strong> · 1순위 추천: <strong>Gemini Decision 2 (AIS / OpenRouter · 선곡 전용)</strong> / 대안: <strong>OpenRouter · Jev</strong> / 무키 기본: <strong>내장 보조 모델</strong></span>
                   </div>
                   <div class="rm-sp-row-ctrl">
                     <button type="button" class="rm-sp-outline-btn" id="rm-set-goto-advanced">모델 변경 →</button>
@@ -15339,7 +15520,7 @@
 
           activeBodyHtml = `
               <div class="rm-notice-warn" id="rm-adv-beginner-notice">
-                <strong>초심자 권장 안내:</strong> 이 화면의 항목을 잘 모르시거나 처음 사용하시는 경우, <strong>OpenRouter 키가 있으면 1순위 추천인 OpenRouter · Jev(선곡 전용)</strong>를, 별도 키 없이 쓰시려면 <strong>2순위 추천인 기본값(내장 보조 모델)</strong>을 그대로 사용하시는 것을 권장합니다.
+                <strong>초심자 권장 안내:</strong> 이 화면의 항목을 잘 모르시거나 처음 사용하시는 경우, <strong>Google AI Studio 키가 있으면 1순위 추천인 AIS · Gemini Decision 2(무료 티어 · 선곡 전용)</strong>, OpenRouter 키가 있으면 <strong>OpenRouter · Gemini Decision 2</strong>(또는 대안 Jev)를, 별도 키 없이 쓰시려면 <strong>기본값(내장 보조 모델)</strong>을 그대로 사용하시는 것을 권장합니다.
               </div>
 
               <!-- 1. 최상단: 외부 AI 모델 연결 설정 -->
@@ -15352,7 +15533,7 @@
                   <div class="rm-sp-row">
                     <div class="rm-sp-row-text">
                       <span class="rm-sp-row-title">설정할 외부 AI 서비스</span>
-                      <span class="rm-sp-row-desc">공식 서비스 6종(Jev 포함)은 정확한 공식 호출 주소가 고정되어 있으며, <strong>기타 (직접 입력)</strong>만 주소를 직접 바꿀 수 있습니다.</span>
+                      <span class="rm-sp-row-desc">공식 서비스 8종(Gemini Decision 2 · Jev 포함)은 정확한 공식 호출 주소가 고정되어 있으며, <strong>기타 (직접 입력)</strong>만 주소를 직접 바꿀 수 있습니다.</span>
                     </div>
                     <div class="rm-sp-row-ctrl">
                       <select id="rm-adv-edit-provider" class="rm-sp-select" aria-label="설정할 외부 AI 서비스">
@@ -15365,9 +15546,15 @@
                     </div>
                   </div>
 
-                  ${editingProvider === 'openrouter_jev' ? `
+                  ${isDecisionOnlyProvider(editingProvider) ? `
                     <div class="rm-guide" id="rm-adv-jev-note">
-                      <strong>★ Jev는 '대화 중 자동 선곡' 전용 모델입니다.</strong> OpenRouter Decisions API로 최대 250곡을 무손실 1회 판정(251~500곡은 다중 캐릭터·페르소나 50곡 균형 필터 적용)하며, 보조·외부 생성 모델(Gemini 3.8 Flash · 4 Hydrogen 등)은 최대 500곡까지 전수 전달됩니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (OpenRouter 일반 모델과 API 키가 자동 공유됩니다.)
+                      ${
+                        editingProvider === 'gemini_decision'
+                          ? `<strong>★ Google AI Studio · Gemini Decision 2는 '대화 중 자동 선곡' 1순위 추천 모델입니다.</strong> 출력 토큰 0 · 120~170ms 초고속 응답 · 무료 프로토타이핑 티어(유료 \$0.10/1M 입력)를 지원하며, Decisions API로 최대 250곡을 무손실 1회 판정(초과 시 50곡 균형 필터)합니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (Google AI Studio 일반 모델과 API 키가 자동 공유됩니다.)`
+                          : editingProvider === 'openrouter_gemini_decision'
+                            ? `<strong>★ OpenRouter · Gemini Decision 2는 '대화 중 자동 선곡' 1순위 추천 모델입니다.</strong> OpenRouter Decisions API(<code>google/gemini-decision-2</code>)로 출력 토큰 0 · 최대 250곡을 무손실 1회 판정(초과 시 50곡 균형 필터)합니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (OpenRouter 일반 · Jev 모델과 API 키가 자동 공유됩니다.)`
+                            : `<strong>★ Jev는 '대화 중 자동 선곡' 전용 모델입니다.</strong> OpenRouter Decisions API로 최대 250곡을 무손실 1회 판정(251~500곡은 다중 캐릭터·페르소나 50곡 균형 필터 적용)하며, 보조·외부 생성 모델(Gemini 3.8 Flash · 4 Hydrogen 등)은 최대 500곡까지 전수 전달됩니다. <strong>제작자 스튜디오(곡 추천·자동 태그)</strong>에는 일반 생성 모델을 선택해 주세요. (OpenRouter 일반 · Gemini Decision 2 모델과 API 키가 자동 공유됩니다.)`
+                      }
                     </div>
                   ` : ''}
 
@@ -15413,7 +15600,7 @@
                   <div class="rm-sp-row">
                     <div class="rm-sp-row-text">
                       <span class="rm-sp-row-title">① 대화 중 자동 선곡 모델</span>
-                      <span class="rm-sp-row-desc">1순위 추천: <strong>OpenRouter · Jev (선곡 전용)</strong> · 2순위 추천: <strong>내장 보조 모델 (기본)</strong></span>
+                      <span class="rm-sp-row-desc">1순위 추천: <strong>Gemini Decision 2 (AIS / OpenRouter · 선곡 전용)</strong> · 대안: <strong>OpenRouter · Jev</strong> · 무키 기본: <strong>내장 보조 모델</strong></span>
                     </div>
                     <div class="rm-sp-row-ctrl">
                       <select id="rm-adv-role-auto" class="rm-sp-select" aria-label="대화 중 자동 선곡 모델">
@@ -15425,7 +15612,7 @@
                   <div class="rm-sp-row">
                     <div class="rm-sp-row-text">
                       <span class="rm-sp-row-title">② 제작자 스튜디오 · AI 곡 추천 모델</span>
-                      <span class="rm-sp-row-desc">봇 설명·장르로 어울리는 곡을 추천할 모델입니다. (※ Jev는 선곡 전용이라 제외되며 내장 보조/메인 또는 일반 생성 AI 선택)</span>
+                      <span class="rm-sp-row-desc">봇 설명·장르로 어울리는 곡을 추천할 모델입니다. (※ Decision 전용 모델은 제외되며 내장 보조/메인 또는 일반 생성 AI 선택)</span>
                     </div>
                     <div class="rm-sp-row-ctrl">
                       <select id="rm-adv-role-rec" class="rm-sp-select" aria-label="제작자 스튜디오 AI 곡 추천 모델">
@@ -15437,7 +15624,7 @@
                   <div class="rm-sp-row">
                     <div class="rm-sp-row-text">
                       <span class="rm-sp-row-title">③ 제작자 스튜디오 · AI 자동 태그 모델</span>
-                      <span class="rm-sp-row-desc">곡의 분위기 태그와 재생 설명을 자동 작성할 모델입니다. (※ Jev는 선곡 전용이라 제외되며 일반 생성 AI 선택)</span>
+                      <span class="rm-sp-row-desc">곡의 분위기 태그와 재생 설명을 자동 작성할 모델입니다. (※ Decision 전용 모델은 제외되며 일반 생성 AI 선택)</span>
                     </div>
                     <div class="rm-sp-row-ctrl">
                       <select id="rm-adv-role-tag" class="rm-sp-select" aria-label="제작자 스튜디오 AI 자동 태그 모델">
@@ -15948,8 +16135,17 @@
               if (newKey) {
                 await storage.updateAuth((prev) => {
                   const nextKeys = { ...(prev.externalKeys || {}), [pid]: newKey };
-                  if (pid === 'openrouter_jev' && !nextKeys.openrouter) nextKeys.openrouter = newKey;
-                  if (pid === 'openrouter' && !nextKeys.openrouter_jev) nextKeys.openrouter_jev = newKey;
+                  if (pid === 'gemini_decision' && !nextKeys.gemini) nextKeys.gemini = newKey;
+                  if (pid === 'gemini' && !nextKeys.gemini_decision) nextKeys.gemini_decision = newKey;
+                  if (
+                    pid === 'openrouter_gemini_decision' ||
+                    pid === 'openrouter_jev' ||
+                    pid === 'openrouter'
+                  ) {
+                    if (!nextKeys.openrouter_gemini_decision) nextKeys.openrouter_gemini_decision = newKey;
+                    if (!nextKeys.openrouter_jev) nextKeys.openrouter_jev = newKey;
+                    if (!nextKeys.openrouter) nextKeys.openrouter = newKey;
+                  }
                   return { ...prev, externalKeys: nextKeys };
                 });
               }
@@ -15968,8 +16164,19 @@
               const meta = getProviderMeta(pid);
               await storage.updateAuth((prev) => {
                 const nextKeys = { ...(prev.externalKeys || {}), [pid]: '' };
-                if (pid === 'openrouter_jev') nextKeys.openrouter = '';
-                if (pid === 'openrouter') nextKeys.openrouter_jev = '';
+                if (pid === 'gemini_decision' || pid === 'gemini') {
+                  nextKeys.gemini_decision = '';
+                  nextKeys.gemini = '';
+                }
+                if (
+                  pid === 'openrouter_gemini_decision' ||
+                  pid === 'openrouter_jev' ||
+                  pid === 'openrouter'
+                ) {
+                  nextKeys.openrouter_gemini_decision = '';
+                  nextKeys.openrouter_jev = '';
+                  nextKeys.openrouter = '';
+                }
                 return { ...prev, externalKeys: nextKeys, externalLlm: { apiKey: '' } };
               });
               await notifyConfig();
@@ -16291,7 +16498,7 @@
               await notifyConfig();
               await render({
                 type: 'ok',
-                message: `"${saved.sourceName}" (${saved.total}곡)을 기본 오토 DJ로 지정했습니다!${saved.untaggedCount > 0 ? ` 이제 [✨ AI 1회 분위기 태깅]을 눌러 두시면 Jev 선곡 정확도가 크게 올라갑니다.` : ''}`
+                message: `"${saved.sourceName}" (${saved.total}곡)을 기본 오토 DJ로 지정했습니다!${saved.untaggedCount > 0 ? ` 이제 [✨ AI 1회 분위기 태깅]을 눌러 두시면 선곡 정확도가 크게 올라갑니다.` : ''}`
               });
             } catch (err) {
               setBanner(doc, 'error', formatErr(err, '오토 DJ 플레이리스트 저장 실패'));

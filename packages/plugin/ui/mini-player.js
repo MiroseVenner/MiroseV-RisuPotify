@@ -1053,7 +1053,14 @@ function createMiniPlayer({
         const llmBtns = await runChunked(AUTO_SELECT_MODEL_IDS, 8, (pid) => {
           const meta = getProviderMeta(pid);
           const isCur = pid === activeLlmId;
-          const rankTag = pid === 'openrouter_jev' ? ' ★1순위' : pid === 'host' ? ' (2순위)' : '';
+          const rankTag =
+            pid === 'gemini_decision' || pid === 'openrouter_gemini_decision'
+              ? ' ★1순위'
+              : pid === 'openrouter_jev'
+                ? ' (대안)'
+                : pid === 'host'
+                  ? ' (무키 기본)'
+                  : '';
           const keyNote = meta.isExternal
             ? hasProviderApiKey(auth, pid)
               ? ' · 키 있음'

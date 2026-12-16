@@ -245,8 +245,12 @@ function createOnboardingWizard({
         </details>
       `;
     } else {
-      const hasOrKey = hasProviderApiKey(auth, 'openrouter_jev');
+      const hasGeminiKey = hasProviderApiKey(auth, 'gemini_decision');
+      const hasOrKey = hasProviderApiKey(auth, 'openrouter_gemini_decision');
+      const isGeminiDec = config.autoSelectModel === 'gemini_decision';
+      const isOrGeminiDec = config.autoSelectModel === 'openrouter_gemini_decision';
       const isJev = config.autoSelectModel === 'openrouter_jev';
+      const isOrDecision = isOrGeminiDec || isJev;
       const isHost = config.autoSelectModel === 'host';
       bodyHtml = `
         <section class="rm-card">
@@ -254,18 +258,33 @@ function createOnboardingWizard({
           <div class="rm-field">
             <label>대화 중 자동 선곡 모델 (권장 순위)</label>
             <div class="rm-hint">
-              <strong>1순위 추천: OpenRouter · Jev</strong> (초고속·초저가 선곡 전용 모델, 환각 0%) ·
-              <strong>2순위 추천: 내장 보조 모델</strong> (별도 API 키 없이 바로 시작 · 기본값)
+              <strong>1순위 추천: Gemini Decision 2</strong> (AIS 무료 티어 · OpenRouter 지원, 출력 토큰 0 · 120~170ms · 환각 0%) ·
+              <strong>대안: OpenRouter · Jev</strong> ·
+              <strong>무키 기본: 내장 보조 모델</strong> (별도 API 키 없이 바로 시작)
             </div>
             <div class="rm-row">
-              <button type="button" class="rm-btn ${isJev ? 'active' : ''}" data-rm-auto-model="openrouter_jev">★ OpenRouter · Jev (1순위 추천 · 선곡 전용)</button>
-              <button type="button" class="rm-btn ${isHost ? 'active' : ''}" data-rm-auto-model="host">내장 보조 모델 (2순위 추천 · 기본)</button>
+              <button type="button" class="rm-btn ${isGeminiDec ? 'active' : ''}" data-rm-auto-model="gemini_decision">★ AIS · Gemini Decision 2 (1순위 · 무료 티어)</button>
+              <button type="button" class="rm-btn ${isOrGeminiDec ? 'active' : ''}" data-rm-auto-model="openrouter_gemini_decision">★ OR · Gemini Decision 2 (1순위 · OpenRouter)</button>
+              <button type="button" class="rm-btn ${isJev ? 'active' : ''}" data-rm-auto-model="openrouter_jev">OpenRouter · Jev (대안 · 선곡 전용)</button>
+              <button type="button" class="rm-btn ${isHost ? 'active' : ''}" data-rm-auto-model="host">내장 보조 모델 (키 없이 시작 · 기본)</button>
               <button type="button" class="rm-btn ${config.autoSelectModel === 'main' ? 'active' : ''}" data-rm-auto-model="main">메인 모델 (내부 BGM 태그)</button>
               <button type="button" class="rm-btn ${config.autoSelectModel === 'manual' ? 'active' : ''}" data-rm-auto-model="manual">직접 선곡만 사용</button>
             </div>
-            ${isJev ? `
+            ${isGeminiDec ? `
               <div class="rm-guide" style="margin-top:6px;">
-                <div><strong>Jev는 대화 중 자동 선곡 전용 모델입니다.</strong> 제작자 스튜디오의 AI 곡 추천·자동 태그는 내장 보조 모델을 그대로 사용합니다.</div>
+                <div><strong>Gemini Decision 2는 대화 중 자동 선곡 전용 모델입니다.</strong> Google AI Studio 키만 입력하면 초고속(120~170ms)·출력 토큰 0으로 선곡합니다. 제작자 스튜디오의 AI 곡 추천·자동 태그는 내장 보조 모델을 그대로 사용합니다.</div>
+                <div class="rm-field" style="margin-top:8px;">
+                  <label for="rm-wiz-gemini-key">Google AI Studio API 키 (${hasGeminiKey ? '현재 저장됨 · 변경할 때만 입력' : '미설정 — 입력 후 저장'})</label>
+                  <input id="rm-wiz-gemini-key" class="rm-input" type="password" autocomplete="off" value="" placeholder="AIza...">
+                </div>
+                <div class="rm-row" style="margin-top:6px;">
+                  <button type="button" class="rm-btn primary" id="rm-wiz-save-gemini-key">Google AI Studio 키 저장</button>
+                </div>
+              </div>
+            ` : ''}
+            ${isOrDecision ? `
+              <div class="rm-guide" style="margin-top:6px;">
+                <div><strong>${isOrGeminiDec ? 'OpenRouter · Gemini Decision 2' : 'OpenRouter · Jev'}는 대화 중 자동 선곡 전용 모델입니다.</strong> 제작자 스튜디오의 AI 곡 추천·자동 태그는 내장 보조 모델을 그대로 사용합니다.</div>
                 <div class="rm-field" style="margin-top:8px;">
                   <label for="rm-wiz-or-key">OpenRouter API 키 (${hasOrKey ? '현재 저장됨 · 변경할 때만 입력' : '미설정 — 입력 후 저장'})</label>
                   <input id="rm-wiz-or-key" class="rm-input" type="password" autocomplete="off" value="" placeholder="sk-or-v1-...">
@@ -725,6 +744,25 @@ function createOnboardingWizard({
         await render();
       };
     }
+    const saveGeminiKeyBtn = byId('rm-wiz-save-gemini-key');
+    if (saveGeminiKeyBtn) {
+      saveGeminiKeyBtn.onclick = async () => {
+        const keyVal = (byId('rm-wiz-gemini-key')?.value || '').trim();
+        if (!keyVal) {
+          setBanner(doc, 'warn', 'Google AI Studio API 키를 입력한 뒤 저장을 눌러 주세요.');
+          return;
+        }
+        await storage.updateAuth((prev) => ({
+          ...prev,
+          externalKeys: {
+            ...(prev.externalKeys || {}),
+            gemini_decision: keyVal,
+            gemini: (prev.externalKeys && prev.externalKeys.gemini) || keyVal
+          }
+        }));
+        await render({ type: 'ok', message: 'Google AI Studio API 키를 안전 영역에 저장했습니다! 이제 Gemini Decision 2로 초고속 자동 선곡을 사용할 수 있습니다.' });
+      };
+    }
     const saveOrKeyBtn = byId('rm-wiz-save-or-key');
     if (saveOrKeyBtn) {
       saveOrKeyBtn.onclick = async () => {
@@ -737,11 +775,12 @@ function createOnboardingWizard({
           ...prev,
           externalKeys: {
             ...(prev.externalKeys || {}),
+            openrouter_gemini_decision: keyVal,
             openrouter_jev: keyVal,
             openrouter: (prev.externalKeys && prev.externalKeys.openrouter) || keyVal
           }
         }));
-        await render({ type: 'ok', message: 'OpenRouter API 키를 안전 영역에 저장했습니다! 이제 Jev로 초고속 자동 선곡을 사용할 수 있습니다.' });
+        await render({ type: 'ok', message: 'OpenRouter API 키를 안전 영역에 저장했습니다! 이제 초고속 자동 선곡을 사용할 수 있습니다.' });
       };
     }
     for (const btn of doc.querySelectorAll('[data-rm-pos]')) {

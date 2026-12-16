@@ -10,7 +10,7 @@
 const LLM_PROVIDERS = Object.freeze({
   host: Object.freeze({
     id: 'host',
-    label: '내장 보조 모델 (2순위 추천 · 기본)',
+    label: '내장 보조 모델 (무키 추천 · 기본)',
     shortLabel: '내장 보조 모델',
     isExternal: false,
     isDecisionOnly: false,
@@ -20,9 +20,34 @@ const LLM_PROVIDERS = Object.freeze({
     placeholderModel: '',
     keyLabel: ''
   }),
+  gemini_decision: Object.freeze({
+    id: 'gemini_decision',
+    label: 'Google AI Studio · Gemini Decision 2 (1순위 추천 · 선곡 전용)',
+    shortLabel: 'AIS · Gemini Decision 2',
+    isExternal: true,
+    isDecisionOnly: true,
+    editableEndpoint: false,
+    fixedEndpoint: 'https://generativelanguage.googleapis.com/v1beta/decisions',
+    defaultModel: 'gemini-decision-2',
+    placeholderModel: 'gemini-decision-2',
+    keyLabel: 'Google AI Studio API 키 (Gemini / Decision 2 공용)'
+  }),
+  openrouter_gemini_decision: Object.freeze({
+    id: 'openrouter_gemini_decision',
+    label: 'OpenRouter · Gemini Decision 2 (1순위 추천 · 선곡 전용)',
+    shortLabel: 'OR · Gemini Decision 2',
+    isExternal: true,
+    isDecisionOnly: true,
+    editableEndpoint: false,
+    fixedEndpoint: 'https://openrouter.ai/api/v1/decisions',
+    fallbackEndpoint: 'https://openrouter.ai/api/alpha/decisions',
+    defaultModel: 'google/gemini-decision-2',
+    placeholderModel: 'google/gemini-decision-2',
+    keyLabel: 'OpenRouter API 키 (Gemini Decision 2 / Jev / OpenRouter 공용)'
+  }),
   openrouter_jev: Object.freeze({
     id: 'openrouter_jev',
-    label: 'OpenRouter · Jev (1순위 추천 · 선곡 전용)',
+    label: 'OpenRouter · Jev (대안 추천 · 선곡 전용)',
     shortLabel: 'OpenRouter · Jev',
     isExternal: true,
     isDecisionOnly: true,
@@ -30,7 +55,7 @@ const LLM_PROVIDERS = Object.freeze({
     fixedEndpoint: 'https://openrouter.ai/api/alpha/decisions',
     defaultModel: 'typesafe/jev-latest',
     placeholderModel: 'typesafe/jev-latest',
-    keyLabel: 'OpenRouter API 키 (Jev / OpenRouter 공용)'
+    keyLabel: 'OpenRouter API 키 (Gemini Decision 2 / Jev / OpenRouter 공용)'
   }),
   host_main: Object.freeze({
     id: 'host_main',
@@ -136,6 +161,8 @@ const LLM_PROVIDERS = Object.freeze({
 });
 
 const EXTERNAL_PROVIDER_IDS = Object.freeze([
+  'gemini_decision',
+  'openrouter_gemini_decision',
   'openrouter_jev',
   'openai',
   'gemini',
@@ -146,6 +173,8 @@ const EXTERNAL_PROVIDER_IDS = Object.freeze([
 ]);
 
 const AUTO_SELECT_MODEL_IDS = Object.freeze([
+  'gemini_decision',
+  'openrouter_gemini_decision',
   'openrouter_jev',
   'host',
   'main',
@@ -168,6 +197,10 @@ const CREATOR_MODEL_IDS = Object.freeze([
   'openrouter',
   'custom'
 ]);
+
+function isDecisionOnlyProvider(providerId) {
+  return Boolean(LLM_PROVIDERS[providerId] && LLM_PROVIDERS[providerId].isDecisionOnly);
+}
 
 function getProviderMeta(providerId) {
   return LLM_PROVIDERS[providerId] || LLM_PROVIDERS.host;
@@ -249,15 +282,27 @@ async function callHostLlm(api, messages, { useMainModel = false } = {}) {
 
 function getProviderApiKey(auth, providerId) {
   if (!auth || typeof auth !== 'object') return '';
-  if (auth.externalKeys && typeof auth.externalKeys[providerId] === 'string' && auth.externalKeys[providerId].trim()) {
-    return auth.externalKeys[providerId].trim();
+  const keys = auth.externalKeys && typeof auth.externalKeys === 'object' ? auth.externalKeys : null;
+  if (keys && typeof keys[providerId] === 'string' && keys[providerId].trim()) {
+    return keys[providerId].trim();
   }
-  // OpenRouter와 OpenRouter · Jev는 동일 OpenRouter API 키를 자동 공유
-  if (providerId === 'openrouter_jev' && auth.externalKeys && typeof auth.externalKeys.openrouter === 'string' && auth.externalKeys.openrouter.trim()) {
-    return auth.externalKeys.openrouter.trim();
+  // Google AI Studio 일반 모델과 Gemini Decision 2는 동일 API 키 자동 공유
+  if (keys && (providerId === 'gemini_decision' || providerId === 'gemini')) {
+    const alt = providerId === 'gemini_decision' ? keys.gemini : keys.gemini_decision;
+    if (typeof alt === 'string' && alt.trim()) return alt.trim();
   }
-  if (providerId === 'openrouter' && auth.externalKeys && typeof auth.externalKeys.openrouter_jev === 'string' && auth.externalKeys.openrouter_jev.trim()) {
-    return auth.externalKeys.openrouter_jev.trim();
+  // OpenRouter 3종(Gemini Decision 2 / Jev / 일반 OpenRouter)은 동일 API 키 자동 공유
+  if (
+    keys &&
+    (providerId === 'openrouter_gemini_decision' ||
+      providerId === 'openrouter_jev' ||
+      providerId === 'openrouter')
+  ) {
+    for (const candidate of ['openrouter_gemini_decision', 'openrouter_jev', 'openrouter']) {
+      if (candidate !== providerId && typeof keys[candidate] === 'string' && keys[candidate].trim()) {
+        return keys[candidate].trim();
+      }
+    }
   }
   // 구버전 단일 키 폴백
   if (auth.externalLlm && typeof auth.externalLlm.apiKey === 'string' && auth.externalLlm.apiKey.trim()) {
@@ -406,6 +451,7 @@ function stripThinkingBlocks(text) {
 }
 
 const MODEL_TRACK_CAPS = Object.freeze({
+  DECISION: 250,
   JEV: 250,
   AUX_GENERATION: 500,
   MAIN_TAG: 15,
@@ -415,14 +461,14 @@ const MODEL_TRACK_CAPS = Object.freeze({
 
 function getTrackSelectionCap(providerId) {
   const pid = String(providerId || '').trim();
-  if (pid === 'openrouter_jev') return MODEL_TRACK_CAPS.JEV;
+  if (isDecisionOnlyProvider(pid)) return MODEL_TRACK_CAPS.DECISION;
   if (pid === 'main') return MODEL_TRACK_CAPS.MAIN_TAG;
   return MODEL_TRACK_CAPS.AUX_GENERATION;
 }
 
 function getTaggingBatchSpec(providerId) {
   const raw = String(providerId || '').trim();
-  const normalized = !raw || raw === 'openrouter_jev' || raw === 'main' || raw === 'manual' ? 'host' : raw;
+  const normalized = !raw || isDecisionOnlyProvider(raw) || raw === 'main' || raw === 'manual' ? 'host' : raw;
   if (normalized === 'host' || normalized === 'host_main') {
     return { providerId: normalized, batchSize: 50, maxTokens: 8192, isExternal: false };
   }
@@ -525,7 +571,7 @@ function selectTopTracksLocally(validTracks, stateText, currentTrack, recentTrac
   return selected;
 }
 
-function formatTrackCriteriaForJev(track) {
+function formatTrackCriteriaForDecision(track) {
   const parts = [];
   if (track.title) parts.push(track.artist ? `${track.title} - ${track.artist}` : track.title);
   if (Array.isArray(track.characters) && track.characters.length) {
@@ -542,19 +588,45 @@ function formatTrackCriteriaForJev(track) {
   return parts.join(' | ').slice(0, 260) || track.id;
 }
 
-async function runSingleJevChoice({ hostAdapter, model, apiKey, stateText, instructions, criteria }) {
-  const headers = {
-    'Content-Type': 'application/json',
-    'X-Title': 'RisuPotify'
-  };
-  if (apiKey) {
-    headers.Authorization = `Bearer ${apiKey}`;
-  }
-  const res = await hostAdapter.nativeFetch(LLM_PROVIDERS.openrouter_jev.fixedEndpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: String(model || '').trim() || LLM_PROVIDERS.openrouter_jev.defaultModel,
+async function runSingleDecisionChoice({ providerId, hostAdapter, model, apiKey, stateText, instructions, criteria }) {
+  const pid = isDecisionOnlyProvider(providerId) ? providerId : 'gemini_decision';
+  const meta = LLM_PROVIDERS[pid];
+  const resolvedModel = String(model || '').trim() || meta.defaultModel;
+
+  let res;
+  if (pid === 'gemini_decision') {
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) {
+      headers['x-goog-api-key'] = apiKey;
+    }
+    res = await hostAdapter.nativeFetch(meta.fixedEndpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: resolvedModel,
+        input: stateText,
+        questions: {
+          bgm: {
+            type: 'choice',
+            instructions,
+            criteria
+          }
+        }
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`Google AI Studio Gemini Decision 2 API 오류 (HTTP ${res.status})`);
+    }
+  } else {
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Title': 'RisuPotify'
+    };
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+    const payload = JSON.stringify({
+      model: resolvedModel,
       state: stateText,
       questions: {
         bgm: {
@@ -563,11 +635,29 @@ async function runSingleJevChoice({ hostAdapter, model, apiKey, stateText, instr
           criteria
         }
       }
-    })
-  });
-  if (!res.ok) {
-    throw new Error(`OpenRouter Jev API 오류 (HTTP ${res.status})`);
+    });
+    res = await hostAdapter.nativeFetch(meta.fixedEndpoint, {
+      method: 'POST',
+      headers,
+      body: payload
+    });
+    if (
+      !res.ok &&
+      (res.status === 404 || res.status === 405) &&
+      meta.fallbackEndpoint
+    ) {
+      res = await hostAdapter.nativeFetch(meta.fallbackEndpoint, {
+        method: 'POST',
+        headers,
+        body: payload
+      });
+    }
+    if (!res.ok) {
+      const errLabel = pid === 'openrouter_jev' ? 'OpenRouter Jev' : 'OpenRouter Gemini Decision 2';
+      throw new Error(`${errLabel} API 오류 (HTTP ${res.status})`);
+    }
   }
+
   const body = res.json || {};
   const ans = (body.answers && body.answers.bgm) || body.bgm || {};
   const selected = String(ans.choice || ans.selected || '').trim();
@@ -578,12 +668,12 @@ async function runSingleJevChoice({ hostAdapter, model, apiKey, stateText, instr
 }
 
 /**
- * OpenRouter · Jev (System One 구조화 의사결정 모델) 전용 초고속·초저가 선곡 호출
- * - 엔드포인트: POST https://openrouter.ai/api/alpha/decisions
+ * Decisions API 전용 초고속·초저가 선곡 호출 (Gemini Decision 2 AIS / OpenRouter · OpenRouter Jev 공용)
  * - 선택지 2~255개 제약 자동 준수 (250곡 초과 시 로컬 사전 필터로 압축해 항상 단 1회만 호출)
  * - 확률 분포(probabilities) 상위 1위 곡 재생 + 2~4위 곡 자동 예약(queueTrackIds)
  */
-async function callOpenRouterJevDecision({
+async function callDecisionModelSelection({
+  providerId = 'gemini_decision',
   hostAdapter,
   config = {},
   auth = {},
@@ -593,13 +683,18 @@ async function callOpenRouterJevDecision({
   catalogTracks = [],
   activePersona = null
 }) {
-  const apiKey = getProviderApiKey(auth, 'openrouter_jev');
+  const pid = isDecisionOnlyProvider(providerId) ? providerId : 'gemini_decision';
+  const meta = LLM_PROVIDERS[pid];
+  const apiKey = getProviderApiKey(auth, pid);
   if (!apiKey) {
+    if (pid === 'gemini_decision') {
+      throw new Error('Google AI Studio API 키가 설정되지 않았습니다. [고급 설정]에서 Google AI Studio API 키를 입력해 주세요.');
+    }
     throw new Error('OpenRouter API 키가 설정되지 않았습니다. [고급 설정]에서 OpenRouter API 키를 입력해 주세요.');
   }
 
-  const pCfg = (config && config.llmProviders && config.llmProviders.openrouter_jev) || {};
-  const model = String(pCfg.model || '').trim() || LLM_PROVIDERS.openrouter_jev.defaultModel;
+  const pCfg = (config && config.llmProviders && config.llmProviders[pid]) || {};
+  const model = String(pCfg.model || '').trim() || meta.defaultModel;
 
   const recentLimit = Math.min(10, Math.max(2, Number(config.recentTurns) || 4));
   const trimmedRecent = recentMessages.slice(-recentLimit).map((m, idx) => {
@@ -659,8 +754,8 @@ async function callOpenRouterJevDecision({
 
   const instructions = `롤플레잉 대화의 가장 최근 장면에 가장 어울리는 배경음악을 하나 고르세요. ${priorityRule} ${keepRule}${diversityRule}`;
 
-  // Jev choice 상한: 2~255개. 250곡 초과 시 다중 API 호출 없이 스마트 균형 로컬 필터로 압축해 항상 1회만 호출
-  const MAX_TRACKS_PER_CALL = getTrackSelectionCap('openrouter_jev');
+  // Decisions API choice 상한: 2~255개. 250곡 초과 시 다중 API 호출 없이 스마트 균형 로컬 필터로 압축해 항상 1회만 호출
+  const MAX_TRACKS_PER_CALL = getTrackSelectionCap(pid);
   const finalists = selectTopTracksLocally(
     validTracks,
     stateText,
@@ -671,16 +766,17 @@ async function callOpenRouterJevDecision({
 
   const finalCriteria = {};
   for (const tr of finalists) {
-    finalCriteria[tr.id] = formatTrackCriteriaForJev(tr);
+    finalCriteria[tr.id] = formatTrackCriteriaForDecision(tr);
   }
   if (currentTrack && currentTrack.id) {
     finalCriteria.__keep__ = `현재 재생 중인 곡(${currentTrack.title || currentTrack.id})을 그대로 유지`;
   } else if (Object.keys(finalCriteria).length < 2) {
-    // 1곡 카탈로그 시 Jev 최소 2선택지 제약 충족
+    // 1곡 카탈로그 시 Decisions API 최소 2선택지 제약 충족
     finalCriteria.__keep__ = '지금은 배경음악을 바꾸거나 재생하지 않고 현재 상태 유지';
   }
 
-  const finalRes = await runSingleJevChoice({
+  const finalRes = await runSingleDecisionChoice({
+    providerId: pid,
     hostAdapter,
     model,
     apiKey,
@@ -691,6 +787,7 @@ async function callOpenRouterJevDecision({
 
   const confPct = Math.round(Math.max(0, Math.min(1, finalRes.confidence)) * 100);
   const selected = finalRes.selected;
+  const modelTag = pid === 'openrouter_jev' ? 'Jev' : 'Gemini Decision 2';
 
   if (!selected || selected === '__keep__') {
     return {
@@ -698,7 +795,7 @@ async function callOpenRouterJevDecision({
         action: 'keep',
         trackId: '',
         queueTrackIds: [],
-        reason: `Jev 판정: 현재 곡 유지${confPct ? ` (신뢰도 ${confPct}%)` : ''}`
+        reason: `${modelTag} 판정: 현재 곡 유지${confPct ? ` (신뢰도 ${confPct}%)` : ''}`
       },
       confidence: finalRes.confidence
     };
@@ -717,10 +814,14 @@ async function callOpenRouterJevDecision({
       action: 'play',
       trackId: selected,
       queueTrackIds,
-      reason: `Jev 초고속 선곡${confPct ? ` (적합도 ${confPct}%)` : ''}`
+      reason: `${modelTag} 초고속 선곡${confPct ? ` (적합도 ${confPct}%)` : ''}`
     },
     confidence: finalRes.confidence
   };
+}
+
+async function callOpenRouterJevDecision(args = {}) {
+  return callDecisionModelSelection({ ...args, providerId: 'openrouter_jev' });
 }
 
 /**
@@ -736,8 +837,8 @@ async function callLlmByProvider({
   hostAdapter
 }) {
   const pid = LLM_PROVIDERS[providerId] ? providerId : 'host';
-  if (pid === 'openrouter_jev') {
-    throw new Error('OpenRouter · Jev는 대화 중 자동 선곡 전용 모델입니다. 제작자 스튜디오에서는 내장 보조/메인 모델 또는 일반 생성 AI를 선택해 주세요.');
+  if (isDecisionOnlyProvider(pid)) {
+    throw new Error(`${getProviderMeta(pid).shortLabel}은(는) 대화 중 자동 선곡 전용 모델입니다. 제작자 스튜디오에서는 내장 보조/메인 모델 또는 일반 생성 AI를 선택해 주세요.`);
   }
   if (pid === 'host' || pid === 'main' || pid === 'manual') {
     return callHostLlm(hostAdapter.getApi(), messages, { useMainModel: false });
@@ -850,6 +951,7 @@ module.exports = {
   CREATOR_MODEL_IDS,
   getProviderMeta,
   getProviderLabel,
+  isDecisionOnlyProvider,
   getTrackSelectionCap,
   getTaggingBatchSpec,
   selectTopTracksLocally,
@@ -860,6 +962,7 @@ module.exports = {
   callHostLlm,
   getProviderApiKey,
   hasProviderApiKey,
+  callDecisionModelSelection,
   callOpenRouterJevDecision,
   callLlmByProvider
 };
